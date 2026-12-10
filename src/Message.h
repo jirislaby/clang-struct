@@ -131,6 +131,39 @@ template<typename T> inline void Message<T>::deserialize(const std::string_view 
 	}
 }
 
+/*
+ * Several serialized messages are sent in one batch (one message queue
+ * message) as: [uint16_t length][serialized message]...
+ */
+class Batch {
+public:
+	using slen = uint16_t;
+
+	static size_t overhead() { return sizeof(slen); }
+
+	static void append(std::string &batch, const std::string &msgStr) {
+		slen len = msgStr.length();
+		batch.append(reinterpret_cast<const char *>(&len), sizeof(len));
+		batch.append(msgStr);
+	}
+
+	template<typename F>
+	static bool forEach(std::string_view batch, F &&f) {
+		while (!batch.empty()) {
+			slen len;
+			if (batch.length() < sizeof(len))
+				return false;
+			std::memcpy(&len, batch.data(), sizeof(len));
+			batch.remove_prefix(sizeof(len));
+			if (batch.length() < len)
+				return false;
+			f(batch.substr(0, len));
+			batch.remove_prefix(len);
+		}
+		return true;
+	}
+};
+
 template<typename T> inline std::ostream& operator<<(std::ostream &os, const Message<T> &msg)
 {
 	os.put(msg.getKind());

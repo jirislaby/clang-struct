@@ -62,7 +62,11 @@ public:
 	virtual void write(const Msg &msg);
 
 private:
+	void flush();
+
 	mqd_t mq = -1;
+	size_t msgSize = 0;
+	std::string batch;
 };
 #endif
 
@@ -165,8 +169,10 @@ void SQLConnection::write(const Msg &msg)
 #else
 MQConnection::~MQConnection()
 {
-	if (mq >= 0)
+	if (mq >= 0) {
+		flush();
 		mq_close(mq);
+	}
 }
 
 int MQConnection::open()
@@ -177,19 +183,42 @@ int MQConnection::open()
 		return -1;
 	}
 
+	mq_attr attr;
+	if (mq_getattr(mq, &attr) < 0) {
+		llvm::errs() << "cannot get msg queue attrs: " << strerror(errno) << "\n";
+		return -1;
+	}
+	msgSize = attr.mq_msgsize;
+	batch.reserve(msgSize);
+
 	return 0;
+}
+
+void MQConnection::flush()
+{
+	if (batch.empty())
+		return;
+
+	if (mq_send(mq, batch.c_str(), batch.length(), 0) < 0)
+		llvm::errs() << "mq_send: " << strerror(errno) << "\n";
+
+	batch.clear();
 }
 
 void MQConnection::write(const Msg &msg)
 {
 	auto msgStr = msg.serialize();
+	auto needed = Batch::overhead() + msgStr.length();
 
-	//std::cerr << "sending: " << msg << "\n";
-
-	if (mq_send(mq, msgStr.c_str(), msgStr.length(), 0) < 0) {
-		llvm::errs() << "mq_send: " << strerror(errno) << "\n";
+	if (needed > msgSize) {
+		llvm::errs() << "message too long (" << needed << " > " << msgSize << ")\n";
 		return;
 	}
+
+	if (batch.length() + needed > msgSize)
+		flush();
+
+	Batch::append(batch, msgStr);
 }
 #endif
 void StructVisitor::bindLoc(Msg &msg, const SourceRange &SR)

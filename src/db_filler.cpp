@@ -92,11 +92,12 @@ void handledMain(int argc, char **argv)
 			continue;
 		}
 
-		msg.deserialize(*msgStr);
+		if (!Batch::forEach(*msgStr, [&msg](std::string_view msgStr) {
+				msg.deserialize(msgStr);
+				sqlConn.handleMessage(msg);
+			}))
+			std::cerr << "malformed batch of size " << msgStr->length() << "\n";
 
-		//std::cerr << "===" << msg << "\n";
-
-		sqlConn.handleMessage(msg);
 		should_commit = !autocommit;
 	}
 
