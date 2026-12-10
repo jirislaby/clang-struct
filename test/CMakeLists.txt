@@ -1,5 +1,6 @@
 list(APPEND test_files
 	binop-load.c
+	call-load.c
 	complex-ILE.c
 	nested_struct.c
 	packed.c

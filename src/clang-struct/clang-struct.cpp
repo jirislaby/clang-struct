@@ -481,7 +481,7 @@ void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
 			      unaryOperator(hasOperatorName("!"), hasUnaryOperand(memberExpr().bind("MELOAD")))),
 		     &CB);
 	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      callExpr(forEachArgumentWithParam(memberExpr().bind("MELOAD"), anything()))),
+			      callExpr(forEach(memberExpr().bind("MELOAD")))),
 		     &CB);
 	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
 			      memberExpr(has(memberExpr())).bind("MELOAD")),
