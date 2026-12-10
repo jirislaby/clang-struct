@@ -500,8 +500,17 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 
 bool StructVisitor::VisitRecordDecl(RecordDecl *RD)
 {
-	if (RD->isThisDeclarationADefinition())
-		handleRD(RD);
+	if (!RD->isThisDeclarationADefinition())
+		return true;
+
+	/*
+	 * sizeof(struct { _Static_assert(...); }) as in BUILD_BUG_ON_ZERO():
+	 * nothing to record and the kernel has tens of thousands of these.
+	 */
+	if (!RD->getIdentifier() && RD->field_empty())
+		return true;
+
+	handleRD(RD);
 
 	return true;
 }

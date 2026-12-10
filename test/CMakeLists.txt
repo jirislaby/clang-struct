@@ -11,6 +11,7 @@ list(APPEND test_files
 	packed.c
 	pre-order.c
 	same-line.c
+	static-assert.c
 	union-ILE.c
 )
 
