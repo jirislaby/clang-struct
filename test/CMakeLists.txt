@@ -1,4 +1,5 @@
 list(APPEND test_files
+	complex-ILE.c
 	nested_struct.c
 	packed.c
 )

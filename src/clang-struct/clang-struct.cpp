@@ -367,6 +367,8 @@ void MatchCallback::handleRD(const RecordDecl *RD)
 void MatchCallback::handleILE(const InitListExpr *ILE, ASTContext *AC)
 {
 	auto T = ILE->getType().getCanonicalType();
+	// only struct initializers carry member uses; unions, arrays, scalars,
+	// _Complex, vectors, _Atomic, etc. are not interesting
 	if (auto RT = T->getAsStructureType()) {
 		auto RD = RT->getDecl();
 		//RD->dumpColor();
@@ -417,15 +419,6 @@ void MatchCallback::handleILE(const InitListExpr *ILE, ASTContext *AC)
 
 			handleUse(SR, field, RD, 0, implicit);
 		}
-	} else if (T->isUnionType()) {
-	} else if (!T->isConstantArrayType() && !llvm::isa<TypeOfType>(T) &&
-		   !llvm::isa<BuiltinType>(T) && !llvm::isa<PointerType>(T) &&
-		   !llvm::isa<EnumType>(T)) {
-		llvm::errs() << __PRETTY_FUNCTION__ << ": unhandled type\n";
-		ILE->getSourceRange().dump(SM);
-		ILE->dumpColor();
-		T->dump();
-		abort();
 	}
 }
 
