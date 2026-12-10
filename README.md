@@ -14,7 +14,8 @@ ninja
 ## Filling in the Database
 ### Manually
 1. Run `db_filler`
-2. Run several `clang -cc1 -analyze -load clang-struct.so -analyzer-checker jirislaby.StructMembersChecker source.c` processes.
+2. Run several `clang -cc1 -analyze -load clang-struct.so -analyzer-checker jirislaby.StructMembersChecker -analyzer-config max-nodes=1 source.c` processes.
+   (`max-nodes=1` disables the path-sensitive analysis which is not needed and takes most of the time.)
 3. Stop `db_filler` by a `TERM/INT` signal
 
 ### In a Batch

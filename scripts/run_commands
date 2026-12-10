@@ -154,7 +154,9 @@ def build_command(entry: CompileCommand, opts: Options) -> list[str]:
             '-Xclang', '-load', '-Xclang', 'clang-struct.so',
             '-Xclang', '-analyzer-checker', '-Xclang', 'jirislaby.StructMembersChecker',
             '-Xclang', '-analyzer-config',
-            '-Xclang', f'jirislaby.StructMembersChecker:basePath={opts.basepath}']
+            '-Xclang', f'jirislaby.StructMembersChecker:basePath={opts.basepath}',
+            # only the AST is needed, avoid the (expensive) path-sensitive analysis
+            '-Xclang', '-analyzer-config', '-Xclang', 'max-nodes=1']
     return ret
 
 

@@ -9,6 +9,7 @@ CLANG='clang'
 "$CLANG" -cc1 -analyze -load ../src/clang-struct/clang-struct-sa.so \
 	-analyzer-checker jirislaby.StructMembersChecker \
 	-analyzer-config jirislaby.StructMembersChecker:dbFile="$DB" \
+	-analyzer-config max-nodes=1 \
 	"$FILE"
 
 test -f "$DB"
