@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 #include <unordered_map>
@@ -48,6 +49,8 @@ public:
 private:
 	std::filesystem::path dbFile;
 	SQLConn sql;
+	// one transaction per TU, committed on destruction (before sql)
+	std::optional<SlSqlite::AutoTransaction> trans;
 };
 #else
 class MQConnection : public Connection {
@@ -147,6 +150,13 @@ int SQLConnection::open()
 		llvm::errs() << "cannot open db: " << sql.lastError() << '\n';
 		return -1;
 	}
+
+	trans.emplace(sql, SlSqlite::TransactionType::IMMEDIATE);
+	if (!*trans) {
+		llvm::errs() << "cannot begin transaction: " << sql.lastError() << '\n';
+		return -1;
+	}
+
 	return 0;
 }
 
