@@ -160,6 +160,32 @@ def build_command(entry: CompileCommand, opts: Options) -> list[str]:
     return ret
 
 
+def start_db_filler() -> 'subprocess.Popen[bytes]':
+    daemon = subprocess.Popen(['db_filler'])
+
+    # wait for the queue to be created, otherwise the first clang processes
+    # would not be able to connect
+    mqueue = Path('/dev/mqueue')
+    if not mqueue.is_dir():
+        # not mounted (e.g. in containers)
+        time.sleep(1)
+        return daemon
+
+    for _ in range(100):
+        if (mqueue / 'db_filler').exists():
+            break
+        if daemon.poll() is not None:
+            raise RuntimeError(f'db_filler exited prematurely ({daemon.returncode})')
+        time.sleep(0.1)
+
+    return daemon
+
+
+def stop_db_filler(daemon: 'subprocess.Popen[bytes]') -> None:
+    daemon.terminate()
+    daemon.wait()
+
+
 def time_m_s(t: float) -> str:
     return f'{int(t) // 60}m{int(t) % 60}s'
 
@@ -262,12 +288,11 @@ def main() -> int:
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
 
-    daemon = subprocess.Popen(['db_filler'])
+    daemon = start_db_filler()
 
     runner.run(entries)
 
-    daemon.terminate()
-    daemon.wait()
+    stop_db_filler(daemon)
 
     if runner.failed:
         print(f'{runner.failed} commands failed', file=sys.stderr)
