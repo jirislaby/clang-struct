@@ -87,9 +87,10 @@ template<typename T> inline void Message<T>::serializeString(std::stringstream &
 template<typename T> inline std::string_view Message<T>::deserializeString(std::string_view &str)
 {
 	using slen = uint16_t;
-	assert(str.length() > sizeof(slen));
+	assert(str.length() >= sizeof(slen));
 
-	auto len = *(slen *)str.data();
+	slen len;
+	std::memcpy(&len, str.data(), sizeof(len));
 	auto ret = str.substr(sizeof(slen), len);
 	str = str.substr(sizeof(slen) + len);
 	return ret;
