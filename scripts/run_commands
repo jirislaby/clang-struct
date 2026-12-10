@@ -312,8 +312,10 @@ def main() -> int:
 
     try:
         if opts.make:
+            # make might update .config (syncconfig), record it afterwards
+            ret = run_make(opts)
             record_run(opts)
-            return run_make(opts)
+            return ret
 
         with open('compile_commands.json') as f:
             entries: list[CompileCommand] = json.load(f)
