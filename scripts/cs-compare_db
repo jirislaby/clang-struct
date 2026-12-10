@@ -37,7 +37,7 @@ SELECT source.src AS src, struct.name || '.' || member.name AS name,
 	FROM ${PREFIX}use
 	LEFT JOIN ${PREFIX}member ON member.id = use.member
 	LEFT JOIN ${PREFIX}struct ON struct.id = member.struct
-	LEFT JOIN ${PREFIX}source ON source.id = struct.src
+	LEFT JOIN ${PREFIX}source ON source.id = use.src
 EOF
 }
 
