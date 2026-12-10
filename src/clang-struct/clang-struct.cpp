@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 #include <filesystem>
+#include <map>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/StaticAnalyzer/Core/Checker.h"
@@ -90,6 +93,8 @@ public:
 	bool VisitMemberExpr(MemberExpr *ME);
 	bool VisitOffsetOfExpr(OffsetOfExpr *OOE);
 	bool VisitInitListExpr(InitListExpr *ILE);
+
+	void flushUses();
 private:
 	enum class Access {
 		Unknown = -1,
@@ -102,8 +107,18 @@ private:
 	void addSrc(Msg &msg, const std::string &src);
 
 	void setAccess(const Expr *E, Access access);
+	struct Use {
+		const FieldDecl *FD;
+		SourceRange SR;
+		Access access;
+		bool implicit;
+	};
+	using UseKey = std::tuple<const FieldDecl *, std::string, unsigned, unsigned>;
+
+	static Access mergeAccess(Access a, Access b);
 	void handleUse(const SourceRange &SR, const FieldDecl *FD, Access access,
 		       bool implicit);
+	void writeUse(const Use &use);
 	void handleRD(const RecordDecl *RD);
 	void handleILE(const InitListExpr *ILE, SourceRange fallbackSR);
 	void handleInit(const FieldDecl *FD, const Expr *init,
@@ -119,6 +134,8 @@ private:
 	std::unordered_map<const MemberExpr *, Access> accesses;
 	std::unordered_set<const InitListExpr *> visitedILEs;
 	std::set<std::string> sources;
+	std::vector<Use> uses;
+	std::map<UseKey, size_t> usesIdx;
 };
 
 }
@@ -238,9 +255,51 @@ void StructVisitor::addSrc(Msg &msg, const std::string &src)
 	conn.write(msg);
 }
 
+StructVisitor::Access StructVisitor::mergeAccess(Access a, Access b)
+{
+	if (a == Access::Store || b == Access::Store)
+		return Access::Store;
+	if (a == Access::Load || b == Access::Load)
+		return Access::Load;
+	return Access::Unknown;
+}
+
+/*
+ * All member expressions coming from one macro expansion share the same
+ * (presumed) location, but the DB stores only one use per location. E.g.
+ * swap(a->x, b) expands to typeof(a->x), a load, and a store of a->x. So
+ * collect the uses per location here and merge them: store wins over load
+ * which wins over unknown, explicit wins over implicit.
+ */
 void StructVisitor::handleUse(const SourceRange &SR, const FieldDecl *FD,
 			      Access access, bool implicit)
 {
+	auto beg = SR.getBegin();
+	UseKey key { FD, getSrc(beg), SM.getPresumedLineNumber(beg),
+		SM.getPresumedColumnNumber(beg) };
+
+	auto [it, inserted] = usesIdx.try_emplace(std::move(key), uses.size());
+	if (inserted) {
+		uses.push_back({ FD, SR, access, implicit });
+		return;
+	}
+
+	auto &use = uses[it->second];
+	use.access = mergeAccess(use.access, access);
+	use.implicit &= implicit;
+}
+
+void StructVisitor::flushUses()
+{
+	for (const auto &use : uses)
+		writeUse(use);
+	uses.clear();
+	usesIdx.clear();
+}
+
+void StructVisitor::writeUse(const Use &use)
+{
+	const auto &[FD, SR, access, implicit] = use;
 	auto RD = FD->getParent()->getDefinition();
 	auto strLoc = RD->getBeginLoc();
 	auto strSrc = getSrc(strLoc);
@@ -533,6 +592,7 @@ void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
 
 	StructVisitor V(A.getSourceManager(), conn, basePath);
 	V.TraverseAST(A.getASTContext());
+	V.flushUses();
 }
 
 extern "C" void clang_registerCheckers(CheckerRegistry &registry) {

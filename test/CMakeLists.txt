@@ -5,6 +5,7 @@ list(APPEND test_files
 	call-load.c
 	complex-ILE.c
 	load-store.c
+	macro-merge.c
 	nested_struct.c
 	offsetof.c
 	packed.c
