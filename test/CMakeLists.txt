@@ -9,6 +9,7 @@ list(APPEND test_files
 	nested_struct.c
 	offsetof.c
 	packed.c
+	pre-order.c
 	same-line.c
 	union-ILE.c
 )
