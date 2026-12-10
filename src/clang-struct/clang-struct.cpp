@@ -328,7 +328,19 @@ void StructVisitor::writeUse(const Use &use)
 
 void StructVisitor::setAccess(const Expr *E, Access access)
 {
-	if (auto ME = llvm::dyn_cast<MemberExpr>(E->IgnoreParens()))
+	E = E->IgnoreParens();
+
+	// look through *(T *)&x, as in READ_ONCE() and WRITE_ONCE()
+	while (auto deref = llvm::dyn_cast<UnaryOperator>(E)) {
+		if (deref->getOpcode() != UO_Deref)
+			break;
+		auto addrOf = llvm::dyn_cast<UnaryOperator>(deref->getSubExpr()->IgnoreParenCasts());
+		if (!addrOf || addrOf->getOpcode() != UO_AddrOf)
+			break;
+		E = addrOf->getSubExpr()->IgnoreParens();
+	}
+
+	if (auto ME = llvm::dyn_cast<MemberExpr>(E))
 		accesses[ME] = access;
 }
 
