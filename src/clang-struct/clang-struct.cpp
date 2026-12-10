@@ -474,7 +474,8 @@ void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
 					     hasLHS(memberExpr().bind("MESTORE")))),
 		     &CB);
 	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      binaryOperator(hasEitherOperand(memberExpr().bind("MELOAD")))),
+			      binaryOperator(eachOf(hasLHS(memberExpr().bind("MELOAD")),
+						    hasRHS(memberExpr().bind("MELOAD"))))),
 		     &CB);
 	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
 			      unaryOperator(hasOperatorName("!"), hasUnaryOperand(memberExpr().bind("MELOAD")))),
