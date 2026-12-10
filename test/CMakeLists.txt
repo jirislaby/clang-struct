@@ -4,6 +4,7 @@ list(APPEND test_files
 	complex-ILE.c
 	nested_struct.c
 	packed.c
+	same-line.c
 )
 
 set(LLVM_OPTIONAL_SOURCES ${test_files}

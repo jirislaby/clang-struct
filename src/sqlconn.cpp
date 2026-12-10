@@ -50,7 +50,7 @@ bool SQLConn::createDB()
 			"endLine INTEGER, endCol INTEGER",
 			"load INTEGER CHECK(load IN (0, 1))",
 			"implicit INTEGER NOT NULL CHECK(implicit IN (0, 1))",
-			"UNIQUE(member, src, begLine)",
+			"UNIQUE(member, src, begLine, begCol)",
 			"CHECK(endLine >= begLine)",
 		}},
 	};
