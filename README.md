@@ -18,14 +18,14 @@ ninja
 3. Stop `db_filler` by a `TERM/INT` signal
 
 ### In a Batch
-A batch runner (to do all the steps) is also available in `scripts/run_commands.pl`. It needs `compile_commands.json` generated in the kernel using `make compile_commands.json`. For example this will generate the database:
+A batch runner (to do all the steps) is also available in `scripts/run_commands` (Python 3.11+). It needs `compile_commands.json` generated in the kernel using `make compile_commands.json`. For example this will generate the database:
 ```sh
 make O=../build configure_the_kernel_as_usual
 make O=../build compile_commands.json
 cd ../build
 export PATH=<path_to_clang-struct_scripts>:$PATH
 export LD_LIBRARY_PATH=<path_to_clang-struct.so>
-run_commands.pl
+run_commands
 ```
 
 ## Looking at the Results

@@ -1,0 +1,277 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+
+"""Index the kernel: run clang with the clang-struct plugin on every C file from
+compile_commands.json while db_filler stores the results into structs.db."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from types import FrameType
+from typing import NotRequired, TypedDict
+
+DB_FILE = Path('structs.db')
+
+
+@dataclass(frozen=True)
+class Options:
+    basepath: str
+    clean: bool
+    jobs: int
+    filter: re.Pattern[str] | None
+    silent: int
+    skip: bool
+    verbose: int
+
+
+class CompileCommand(TypedDict):
+    directory: str
+    file: str
+    command: NotRequired[str]
+    arguments: NotRequired[list[str]]
+
+
+def parse_args() -> Options:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('-b', '--basepath', default='',
+                        help='path to resolve file paths against '
+                        '(default: absolute paths)')
+    parser.add_argument('-c', '--clean', action='store_true',
+                        help=f'remove {DB_FILE} first')
+    parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1,
+                        help='number of parallel jobs (default: number of CPUs)')
+    parser.add_argument('-f', '--filter',
+                        help='process only files matching this regex')
+    parser.add_argument('-s', '--silent', action='count', default=0,
+                        help='print less (once: progress every minute, twice: nothing)')
+    parser.add_argument('--skip', action='store_true',
+                        help='skip files already present in the database')
+    parser.add_argument('-v', '--verbose', action='count', default=0)
+    args = parser.parse_args()
+
+    return Options(basepath=args.basepath, clean=args.clean, jobs=args.jobs,
+                   filter=re.compile(args.filter) if args.filter is not None else None,
+                   silent=args.silent, skip=args.skip, verbose=args.verbose)
+
+
+def git(srctree: Path, *args: str) -> str | None:
+    """Return the stripped output of git, None if it fails."""
+    res = subprocess.run(['git', '-C', str(srctree), *args],
+                         capture_output=True, text=True, check=False)
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def git_info() -> tuple[str | None, str | None]:
+    """Return (sha, version) of the kernel tree (the build dir or its 'source')."""
+    for srctree in (Path('.'), Path('source')):
+        if not (srctree / '.git').exists():
+            continue
+
+        sha = git(srctree, 'rev-parse', '--verify', 'HEAD')
+        version = git(srctree, 'describe', '--contains', '--exact-match', 'HEAD')
+        return (sha[:12] if sha else None,
+                version.removesuffix('^0') if version else None)
+
+    return None, None
+
+
+def record_run(opts: Options) -> set[str]:
+    """Store the run (version, config) into the DB. Return the files to skip."""
+    config = Path('.config').read_text()
+    config_sha = hashlib.sha1(config.encode()).hexdigest()
+    sha, version = git_info()
+
+    with closing(sqlite3.connect(DB_FILE)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, '
+                   'sha TEXT UNIQUE, config TEXT) STRICT;')
+        db.execute('''CREATE TABLE IF NOT EXISTS run(
+            id INTEGER PRIMARY KEY,
+            version TEXT,
+            sha TEXT,
+            filter TEXT,
+            config INTEGER REFERENCES config(id) ON DELETE CASCADE,
+            skip INTEGER NOT NULL CHECK(skip IN (0, 1)),
+            timestamp TEXT NOT NULL
+                DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', 'localtime'))
+        ) STRICT;''')
+        db.execute('INSERT OR IGNORE INTO config(sha, config) VALUES (?, ?)',
+                   (config_sha, config))
+        db.execute('INSERT INTO run(version, sha, filter, config, skip) '
+                   'SELECT ?, ?, ?, id, ? FROM config WHERE sha = ?',
+                   (version, sha, opts.filter.pattern if opts.filter else None,
+                    int(opts.skip), config_sha))
+
+        if not opts.skip:
+            return set()
+
+        try:
+            rows: list[tuple[str]] = db.execute(
+                "SELECT src FROM source WHERE src LIKE '%.c';").fetchall()
+        except sqlite3.OperationalError:
+            # no source table yet
+            return set()
+
+    return {os.path.realpath(os.path.join(opts.basepath, src)) for (src,) in rows}
+
+
+def build_command(entry: CompileCommand, opts: Options) -> list[str]:
+    if (arguments := entry.get('arguments')) is not None:
+        args = list(arguments)
+    elif (command := entry.get('command')) is not None:
+        args = shlex.split(command)
+    else:
+        raise ValueError(f"{entry['file']}: neither 'arguments' nor 'command'")
+
+    if args and os.path.basename(args[0]) == 'ccache':
+        args = args[1:]
+
+    ret: list[str] = []
+    it = iter(args)
+    for arg in it:
+        if arg.startswith('-W') or arg == '-c':
+            continue
+        if arg.startswith('-o'):
+            if arg == '-o':
+                next(it, None)
+            ret.append('-o/dev/null')
+        else:
+            ret.append(arg)
+
+    ret += ['-w', '--analyze', '--analyzer-no-default-checks',
+            '-Xclang', '-load', '-Xclang', 'clang-struct.so',
+            '-Xclang', '-analyzer-checker', '-Xclang', 'jirislaby.StructMembersChecker',
+            '-Xclang', '-analyzer-config',
+            '-Xclang', f'jirislaby.StructMembersChecker:basePath={opts.basepath}']
+    return ret
+
+
+def time_m_s(t: float) -> str:
+    return f'{int(t) // 60}m{int(t) % 60}s'
+
+
+class Runner:
+    """Runs the compile commands in a pool of opts.jobs threads."""
+
+    def __init__(self, opts: Options, total: int) -> None:
+        self.opts = opts
+        self.total = total
+        self.lock = threading.Lock()
+        self.stop = False
+        self.started = 0
+        self.failed = 0
+        self.start_time = self.period = time.monotonic()
+        self.period_started = 0
+
+    def _progress(self, file: str) -> None:
+        """Account a started command and print the progress. Call with lock held."""
+        self.started += 1
+        remaining = self.total - self.started
+        if self.opts.silent == 0:
+            print(f'{self.started}|{remaining} {file}', flush=True)
+        elif self.opts.silent == 1 and time.monotonic() - self.period > 60:
+            self.period = time.monotonic()
+            elapsed = self.period - self.start_time
+            projected = elapsed * self.total / self.started
+            print(f'Processed {self.started - self.period_started} files in a minute. '
+                  f'{remaining} remaining. {time_m_s(elapsed)}/{time_m_s(projected)}',
+                  file=sys.stderr)
+            self.period_started = self.started
+
+    def _run(self, entry: CompileCommand) -> None:
+        with self.lock:
+            # stopped: drain the rest of the queue
+            if self.stop:
+                return
+            self._progress(entry['file'])
+
+        try:
+            cmd = build_command(entry, self.opts)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            with self.lock:
+                self.failed += 1
+            return
+
+        if self.opts.verbose:
+            print(f"\tCMD={shlex.join(cmd)[:50]}\n\tDIR={entry['directory']}")
+        res = subprocess.run(cmd, cwd=entry['directory'], check=False)
+        if res.returncode:
+            with self.lock:
+                self.failed += 1
+
+    def run(self, entries: list[CompileCommand]) -> None:
+        with ThreadPoolExecutor(max_workers=self.opts.jobs) as pool:
+            for entry in entries:
+                pool.submit(self._run, entry)
+
+
+def select_entries(entries: list[CompileCommand], opts: Options,
+                   skip_files: set[str]) -> list[CompileCommand]:
+    ret: list[CompileCommand] = []
+    for entry in entries:
+        file = entry['file']
+        if not file.endswith('.c'):
+            continue
+        if opts.filter and not opts.filter.search(file):
+            continue
+        if os.path.realpath(os.path.join(entry['directory'], file)) in skip_files:
+            print(f'{file} skipped', flush=True)
+            continue
+        ret.append(entry)
+
+    return ret
+
+
+def main() -> int:
+    opts = parse_args()
+
+    if opts.clean:
+        DB_FILE.unlink(missing_ok=True)
+
+    try:
+        with open('compile_commands.json') as f:
+            entries: list[CompileCommand] = json.load(f)
+        skip_files = record_run(opts)
+    except OSError as e:
+        print(f'{e.filename}: {e.strerror}', file=sys.stderr)
+        return 1
+
+    entries = select_entries(entries, opts, skip_files)
+    runner = Runner(opts, len(entries))
+
+    def on_signal(signum: int, frame: FrameType | None) -> None:
+        print('Stopping on signal!', file=sys.stderr)
+        with runner.lock:
+            runner.stop = True
+
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+
+    daemon = subprocess.Popen(['db_filler'])
+
+    runner.run(entries)
+
+    daemon.terminate()
+    daemon.wait()
+
+    if runner.failed:
+        print(f'{runner.failed} commands failed', file=sys.stderr)
+
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
