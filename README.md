@@ -39,6 +39,8 @@ cd ../build
 run_commands -b <path_to_kernel_sources>
 ```
 
+`compile_commands.json` can be generated during the `--make` build too (pass `all compile_commands.json` to `make`). The plugin flags it then contains are replaced by the current ones, so the kernel can be re-indexed (e.g. with a modified plugin) without rebuilding.
+
 ## Looking at the Results
 ### CLI – the Database
 The resulting database is named `structs.db`. There are several views available, see the output of `sqlite3 structs.db .schema`. The content can be investigated for example by running these under `sqlite3 structs.db`:
