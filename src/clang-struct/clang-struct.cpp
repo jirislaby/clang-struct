@@ -62,11 +62,7 @@ public:
 	virtual void write(const Msg &msg);
 
 private:
-#if 0
-	int sock = -1;
-#else
 	mqd_t mq = -1;
-#endif
 };
 #endif
 
@@ -169,57 +165,23 @@ void SQLConnection::write(const Msg &msg)
 #else
 MQConnection::~MQConnection()
 {
-#if 0
-	if (sock >= 0)
-		close(sock);
-#else
 	if (mq >= 0)
 		mq_close(mq);
-#endif
 }
 
 int MQConnection::open()
 {
-#if 0
-	sock = socket(AF_UNIX, SOCK_SEQPACKET, 0);
-	if (sock < 0) {
-		llvm::errs() << "cannot create socket: " << strerror(errno) << "\n";
-		return -1;
-	}
-
-	struct sockaddr_un addr = {
-		.sun_family = AF_UNIX,
-		.sun_path = "db_filler",
-	};
-
-	int ret = connect(sock, (const struct sockaddr *)&addr, sizeof(addr));
-	if (ret < 0) {
-		llvm::errs() << "cannot connect: " << strerror(errno) << "\n";
-		return -1;
-	}
-#else
 	mq = mq_open("/db_filler", O_WRONLY,  0600, NULL);
 	if (mq < 0) {
 		llvm::errs() << "cannot open msg queue: " << strerror(errno) << "\n";
 		return -1;
 	}
-#endif
 
 	return 0;
 }
 
 void MQConnection::write(const Msg &msg)
 {
-#if 0
-	auto ret = ::write(sock, msg.c_str(), msg.length());
-	if (ret < 0) {
-		llvm::errs() << "write: " << strerror(errno) << "\n";
-		return;
-	}
-
-	if ((size_t)ret != msg.length())
-		llvm::errs() << "stray write: " << ret << "/" << msg.length() << "\n";
-#else
 	auto msgStr = msg.serialize();
 
 	//std::cerr << "sending: " << msg << "\n";
@@ -228,7 +190,6 @@ void MQConnection::write(const Msg &msg)
 		llvm::errs() << "mq_send: " << strerror(errno) << "\n";
 		return;
 	}
-#endif
 }
 #endif
 void StructVisitor::bindLoc(Msg &msg, const SourceRange &SR)
