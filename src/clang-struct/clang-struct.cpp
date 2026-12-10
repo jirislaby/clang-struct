@@ -106,7 +106,7 @@ private:
 	};
 
 	void bindLoc(Msg &msg, const SourceRange &SR);
-	std::string getSrc(const SourceLocation &SLOC);
+	const std::string &getSrc(const SourceLocation &SLOC);
 	void addSrc(Msg &msg, const std::string &src);
 
 	void setAccess(const Expr *E, Access access);
@@ -137,6 +137,7 @@ private:
 	std::unordered_map<const MemberExpr *, Access> accesses;
 	std::unordered_set<const InitListExpr *> visitedILEs;
 	std::set<std::string> sources;
+	std::unordered_map<const char *, std::string> srcCache;
 	std::vector<Use> uses;
 	std::map<UseKey, size_t> usesIdx;
 };
@@ -238,9 +239,14 @@ void StructVisitor::bindLoc(Msg &msg, const SourceRange &SR)
 	msg.add("endCol", SM.getPresumedColumnNumber(SR.getEnd()));
 }
 
-std::string StructVisitor::getSrc(const SourceLocation &SLOC)
+const std::string &StructVisitor::getSrc(const SourceLocation &SLOC)
 {
 	auto src = SM.getPresumedLoc(SLOC).getFilename();
+	// the filename pointers are stable for the whole TU
+	auto [it, inserted] = srcCache.try_emplace(src);
+	if (!inserted)
+		return it->second;
+
 	std::filesystem::path p(src);
 
 	p = p.lexically_normal();
@@ -251,7 +257,7 @@ std::string StructVisitor::getSrc(const SourceLocation &SLOC)
 			p = std::move(rel);
 	}
 
-	return p.string();
+	return it->second = p.string();
 }
 
 void StructVisitor::addSrc(Msg &msg, const std::string &src)
@@ -312,8 +318,8 @@ void StructVisitor::writeUse(const Use &use)
 	const auto &[FD, SR, access, implicit] = use;
 	auto RD = FD->getParent()->getDefinition();
 	auto strLoc = RD->getBeginLoc();
-	auto strSrc = getSrc(strLoc);
-	auto useSrc = getSrc(SR.getBegin());
+	const auto &strSrc = getSrc(strLoc);
+	const auto &useSrc = getSrc(SR.getBegin());
 	Msg msg;
 
 	addSrc(msg, useSrc);
@@ -441,7 +447,7 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 
 	auto RDSR = RD->getSourceRange();
 	auto RDName = getRDName(RD);
-	auto src = getSrc(RDSR.getBegin());
+	const auto &src = getSrc(RDSR.getBegin());
 	Msg msg;
 
 	addSrc(msg, src);
