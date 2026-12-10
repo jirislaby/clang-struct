@@ -6,6 +6,7 @@ list(APPEND test_files
 	complex-ILE.c
 	load-store.c
 	nested_struct.c
+	offsetof.c
 	packed.c
 	same-line.c
 	union-ILE.c

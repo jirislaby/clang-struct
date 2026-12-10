@@ -88,6 +88,7 @@ public:
 	bool VisitBinaryOperator(BinaryOperator *BO);
 	bool VisitUnaryOperator(UnaryOperator *UO);
 	bool VisitMemberExpr(MemberExpr *ME);
+	bool VisitOffsetOfExpr(OffsetOfExpr *OOE);
 	bool VisitInitListExpr(InitListExpr *ILE);
 private:
 	enum class Access {
@@ -315,6 +316,24 @@ bool StructVisitor::VisitMemberExpr(MemberExpr *ME)
 		return true;
 
 	handleUse(ME->getSourceRange(), FD, access, false);
+
+	return true;
+}
+
+bool StructVisitor::VisitOffsetOfExpr(OffsetOfExpr *OOE)
+{
+	// offsetof() and hence container_of()
+	for (unsigned i = 0; i < OOE->getNumComponents(); i++) {
+		const auto &comp = OOE->getComponent(i);
+		if (comp.getKind() != OffsetOfNode::Field)
+			continue;
+
+		auto FD = comp.getField();
+		if (FD->isAnonymousStructOrUnion())
+			continue;
+
+		handleUse(comp.getSourceRange(), FD, Access::Unknown, false);
+	}
 
 	return true;
 }
