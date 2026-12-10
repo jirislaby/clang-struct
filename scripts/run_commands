@@ -91,9 +91,13 @@ def git(srctree: Path, *args: str) -> str | None:
     return res.stdout.strip() if res.returncode == 0 else None
 
 
-def git_info() -> tuple[str | None, str | None]:
-    """Return (sha, version) of the kernel tree (the build dir or its 'source')."""
-    for srctree in (Path('.'), Path('source')):
+def git_info(basepath: str) -> tuple[str | None, str | None]:
+    """Return (sha, version) of the kernel tree: the build dir, its 'source'
+    link (created only by the build), or basepath."""
+    candidates = [Path('.'), Path('source')]
+    if basepath:
+        candidates.append(Path(basepath))
+    for srctree in candidates:
         if not (srctree / '.git').exists():
             continue
 
@@ -109,7 +113,7 @@ def record_run(opts: Options) -> set[str]:
     """Store the run (version, config) into the DB. Return the files to skip."""
     config = Path('.config').read_text()
     config_sha = hashlib.sha1(config.encode()).hexdigest()
-    sha, version = git_info()
+    sha, version = git_info(opts.basepath)
 
     with closing(sqlite3.connect(DB_FILE)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, '
