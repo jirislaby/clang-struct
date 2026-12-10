@@ -32,6 +32,7 @@ class Options:
     clean: bool
     jobs: int
     filter: re.Pattern[str] | None
+    plugin: str
     silent: int
     skip: bool
     verbose: int
@@ -55,6 +56,8 @@ def parse_args() -> Options:
                         help='number of parallel jobs (default: number of CPUs)')
     parser.add_argument('-f', '--filter',
                         help='process only files matching this regex')
+    parser.add_argument('-p', '--plugin', default='clang-struct.so',
+                        help='the plugin to load (default: %(default)s)')
     parser.add_argument('-s', '--silent', action='count', default=0,
                         help='print less (once: progress every minute, twice: nothing)')
     parser.add_argument('--skip', action='store_true',
@@ -64,6 +67,7 @@ def parse_args() -> Options:
 
     return Options(basepath=args.basepath, clean=args.clean, jobs=args.jobs,
                    filter=re.compile(args.filter) if args.filter is not None else None,
+                   plugin=args.plugin,
                    silent=args.silent, skip=args.skip, verbose=args.verbose)
 
 
@@ -127,6 +131,11 @@ def record_run(opts: Options) -> set[str]:
     return {os.path.realpath(os.path.join(opts.basepath, src)) for (src,) in rows}
 
 
+def plugin_flags(opts: Options) -> list[str]:
+    return [f'-fplugin={opts.plugin}',
+            f'-fplugin-arg-clang_struct-basePath={opts.basepath}']
+
+
 def build_command(entry: CompileCommand, opts: Options) -> list[str]:
     if (arguments := entry.get('arguments')) is not None:
         args = list(arguments)
@@ -146,18 +155,10 @@ def build_command(entry: CompileCommand, opts: Options) -> list[str]:
         if arg.startswith('-o'):
             if arg == '-o':
                 next(it, None)
-            ret.append('-o/dev/null')
-        else:
-            ret.append(arg)
+            continue
+        ret.append(arg)
 
-    ret += ['-w', '--analyze', '--analyzer-no-default-checks',
-            '-Xclang', '-load', '-Xclang', 'clang-struct.so',
-            '-Xclang', '-analyzer-checker', '-Xclang', 'jirislaby.StructMembersChecker',
-            '-Xclang', '-analyzer-config',
-            '-Xclang', f'jirislaby.StructMembersChecker:basePath={opts.basepath}',
-            # only the AST is needed, avoid the (expensive) path-sensitive analysis
-            '-Xclang', '-analyzer-config', '-Xclang', 'max-nodes=1']
-    return ret
+    return [*ret, '-w', '-fsyntax-only', *plugin_flags(opts)]
 
 
 def start_db_filler() -> 'subprocess.Popen[bytes]':

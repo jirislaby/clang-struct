@@ -6,10 +6,8 @@ FILE="$1"
 DB=`mktemp structs-XXXXXXXXXX.db`
 CLANG='clang'
 
-"$CLANG" -cc1 -analyze -load ../src/clang-struct/clang-struct-sa.so \
-	-analyzer-checker jirislaby.StructMembersChecker \
-	-analyzer-config jirislaby.StructMembersChecker:dbFile="$DB" \
-	-analyzer-config max-nodes=1 \
+"$CLANG" -fsyntax-only -fplugin=../src/clang-struct/clang-struct-sa.so \
+	-fplugin-arg-clang_struct-dbFile="$DB" \
 	"$FILE"
 
 test -f "$DB"

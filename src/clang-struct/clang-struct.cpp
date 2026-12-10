@@ -9,10 +9,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "clang/AST/ASTConsumer.h"
 #include "clang/AST/RecursiveASTVisitor.h"
-#include "clang/StaticAnalyzer/Core/Checker.h"
-#include "clang/StaticAnalyzer/Core/PathSensitive/AnalysisManager.h"
-#include "clang/StaticAnalyzer/Frontend/CheckerRegistry.h"
+#include "clang/Frontend/CompilerInstance.h"
+#include "clang/Frontend/FrontendPluginRegistry.h"
 
 #include "../Message.h"
 
@@ -26,7 +26,6 @@
 #endif
 
 using namespace clang;
-using namespace clang::ento;
 using namespace ClangStruct;
 using Msg = Message<std::string>;
 
@@ -71,12 +70,6 @@ private:
 #endif
 
 namespace {
-class MyChecker final : public Checker<check::EndOfTranslationUnit> {
-public:
-  void checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
-				 AnalysisManager &A, BugReporter &BR) const;
-};
-
 /*
  * A single pass over the AST. RecursiveASTVisitor visits parents before
  * children (pre-order), so the Visit*() methods of the expressions
@@ -591,13 +584,56 @@ bool StructVisitor::VisitInitListExpr(InitListExpr *ILE)
 	return true;
 }
 
-void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
-					  AnalysisManager &A,
-					  BugReporter &BR) const
-{
+namespace {
+
+struct Options {
+	std::filesystem::path basePath;
 #ifdef STANDALONE
-	auto dbFile = A.getAnalyzerOptions().getCheckerStringOption(this, "dbFile");
-	SQLConnection conn(dbFile.str());
+	std::filesystem::path dbFile { "structs.db" };
+#endif
+};
+
+class StructConsumer : public ASTConsumer {
+public:
+	StructConsumer(const CompilerInstance &CI, Options opts) :
+		CI(CI), opts(std::move(opts)) {}
+
+	void HandleTranslationUnit(ASTContext &AC) override;
+private:
+	const CompilerInstance &CI;
+	// a copy: the action is destroyed right after CreateASTConsumer()
+	const Options opts;
+};
+
+/*
+ * Runs after the main action (i.e. along with a normal compilation), so it
+ * can be loaded directly into a build using -fplugin=clang-struct.so.
+ */
+class StructAction : public PluginASTAction {
+protected:
+	std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
+						       llvm::StringRef) override {
+		return std::make_unique<StructConsumer>(CI, opts);
+	}
+
+	bool ParseArgs(const CompilerInstance &CI,
+		       const std::vector<std::string> &args) override;
+
+	ActionType getActionType() override { return AddAfterMainAction; }
+private:
+	Options opts;
+};
+
+}
+
+void StructConsumer::HandleTranslationUnit(ASTContext &AC)
+{
+	// the AST is incomplete
+	if (CI.getDiagnostics().hasErrorOccurred())
+		return;
+
+#ifdef STANDALONE
+	SQLConnection conn(opts.dbFile);
 #else
 	MQConnection conn;
 #endif
@@ -605,29 +641,38 @@ void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
 	if (conn.open() < 0)
 		return;
 
-	auto basePathStr = A.getAnalyzerOptions().getCheckerStringOption(this, "basePath");
-	std::filesystem::path basePath(basePathStr.str());
-
-	StructVisitor V(A.getSourceManager(), conn, basePath);
-	V.TraverseAST(A.getASTContext());
+	StructVisitor V(AC.getSourceManager(), conn, opts.basePath);
+	V.TraverseAST(AC);
 	V.flushUses();
 }
 
-extern "C" void clang_registerCheckers(CheckerRegistry &registry) {
-  registry.addChecker<MyChecker>("jirislaby.StructMembersChecker",
-				 "Searches for unused struct members",
-				 "");
-  registry.addCheckerOption("string", "jirislaby.StructMembersChecker",
-			    "basePath", "",
-			    "Path to resolve file paths against (empty = absolute paths)",
-			    "released");
+bool StructAction::ParseArgs(const CompilerInstance &CI,
+			     const std::vector<std::string> &args)
+{
+	for (const auto &arg : args) {
+		llvm::StringRef key, val;
+		std::tie(key, val) = llvm::StringRef(arg).split('=');
+
+		if (key == "basePath") {
+			opts.basePath = val.str();
 #ifdef STANDALONE
-  registry.addCheckerOption("string", "jirislaby.StructMembersChecker",
-			    "dbFile", "structs.db",
-			    "Name of the database file to store into",
-			    "released");
+		} else if (key == "dbFile") {
+			opts.dbFile = val.str();
 #endif
+		} else {
+			auto &D = CI.getDiagnostics();
+			D.Report(D.getCustomDiagID(DiagnosticsEngine::Error,
+				"clang_struct: unknown argument '%0' (known: basePath=<dir>"
+#ifdef STANDALONE
+				", dbFile=<file>"
+#endif
+				")")) << arg;
+			return false;
+		}
+	}
+
+	return true;
 }
 
-extern "C" const char clang_analyzerAPIVersionString[] =
-		CLANG_ANALYZER_API_VERSION_STRING;
+static FrontendPluginRegistry::Add<StructAction>
+X("clang_struct", "index structs, their members, and uses of the members");
