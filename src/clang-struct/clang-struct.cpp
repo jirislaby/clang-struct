@@ -2,8 +2,10 @@
 
 #include <filesystem>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 
-#include "clang/ASTMatchers/ASTMatchFinder.h"
+#include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/StaticAnalyzer/Core/Checker.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/AnalysisManager.h"
 #include "clang/StaticAnalyzer/Frontend/CheckerRegistry.h"
@@ -20,7 +22,6 @@
 #endif
 
 using namespace clang;
-using namespace clang::ast_matchers;
 using namespace clang::ento;
 using namespace ClangStruct;
 using Msg = Message<std::string>;
@@ -70,26 +71,42 @@ public:
 				 AnalysisManager &A, BugReporter &BR) const;
 };
 
-class MatchCallback : public MatchFinder::MatchCallback {
+/*
+ * A single pass over the AST. RecursiveASTVisitor visits parents before
+ * children (pre-order), so the Visit*() methods of the expressions
+ * surrounding a MemberExpr record how the member is accessed (into
+ * 'accesses') before VisitMemberExpr() of that member is called.
+ */
+class StructVisitor : public RecursiveASTVisitor<StructVisitor> {
 public:
-	MatchCallback(SourceManager &SM, Connection &conn,
-		      std::filesystem::path &basePath) :
+	StructVisitor(SourceManager &SM, Connection &conn,
+		      const std::filesystem::path &basePath) :
 		SM(SM), conn(conn), basePath(basePath) { }
 
-	void run(const MatchFinder::MatchResult &res);
+	bool VisitRecordDecl(RecordDecl *RD);
+	bool VisitImplicitCastExpr(ImplicitCastExpr *ICE);
+	bool VisitBinaryOperator(BinaryOperator *BO);
+	bool VisitUnaryOperator(UnaryOperator *UO);
+	bool VisitMemberExpr(MemberExpr *ME);
+	bool VisitInitListExpr(InitListExpr *ILE);
 private:
+	enum class Access {
+		Unknown = -1,
+		Store = 0,
+		Load = 1,
+	};
+
 	void bindLoc(Msg &msg, const SourceRange &SR);
 	std::string getSrc(const SourceLocation &SLOC);
 	void addSrc(Msg &msg, const std::string &src);
 
-	void handleUse(const SourceRange &initSR, const NamedDecl *ND, const RecordDecl *RD,
-		       int load, bool implicit);
-	void handleUse(const MemberExpr *ME, const RecordDecl *RD, int load) {
-		handleUse(ME->getSourceRange(), ME->getMemberDecl(), RD, load, false);
-	}
-	void handleME(const MemberExpr *ME, int store);
+	void setAccess(const Expr *E, Access access);
+	void handleUse(const SourceRange &SR, const FieldDecl *FD, Access access,
+		       bool implicit);
 	void handleRD(const RecordDecl *RD);
-	void handleILE(const InitListExpr *ILE, ASTContext *AC);
+	void handleILE(const InitListExpr *ILE, SourceRange fallbackSR);
+	void handleInit(const FieldDecl *FD, const Expr *init,
+			const SourceRange &fallbackSR);
 
 	static std::string getNDName(const NamedDecl *ND);
 	static std::string getRDName(const RecordDecl *RD);
@@ -97,8 +114,9 @@ private:
 	SourceManager &SM;
 
 	Connection &conn;
-	std::filesystem::path &basePath;
-	std::set<const MemberExpr *> visited;
+	const std::filesystem::path &basePath;
+	std::unordered_map<const MemberExpr *, Access> accesses;
+	std::unordered_set<const InitListExpr *> visitedILEs;
 	std::set<std::string> sources;
 };
 
@@ -184,8 +202,7 @@ void MQConnection::write(const Msg &msg)
 #endif
 }
 #endif
-
-void MatchCallback::bindLoc(Msg &msg, const SourceRange &SR)
+void StructVisitor::bindLoc(Msg &msg, const SourceRange &SR)
 {
 	msg.add("begLine", SM.getPresumedLineNumber(SR.getBegin()));
 	msg.add("begCol", SM.getPresumedColumnNumber(SR.getBegin()));
@@ -193,7 +210,7 @@ void MatchCallback::bindLoc(Msg &msg, const SourceRange &SR)
 	msg.add("endCol", SM.getPresumedColumnNumber(SR.getEnd()));
 }
 
-std::string MatchCallback::getSrc(const SourceLocation &SLOC)
+std::string StructVisitor::getSrc(const SourceLocation &SLOC)
 {
 	auto src = SM.getPresumedLoc(SLOC).getFilename();
 	std::filesystem::path p(src);
@@ -209,7 +226,7 @@ std::string MatchCallback::getSrc(const SourceLocation &SLOC)
 	return p.string();
 }
 
-void MatchCallback::addSrc(Msg &msg, const std::string &src)
+void StructVisitor::addSrc(Msg &msg, const std::string &src)
 {
 	if (!sources.insert(src).second)
 		return;
@@ -220,61 +237,89 @@ void MatchCallback::addSrc(Msg &msg, const std::string &src)
 	conn.write(msg);
 }
 
-void MatchCallback::handleUse(const SourceRange &initSR, const NamedDecl *ND, const RecordDecl *RD,
-			      int load, bool implicit)
+void StructVisitor::handleUse(const SourceRange &SR, const FieldDecl *FD,
+			      Access access, bool implicit)
 {
-	RD = RD->getDefinition();
+	auto RD = FD->getParent()->getDefinition();
 	auto strLoc = RD->getBeginLoc();
 	auto strSrc = getSrc(strLoc);
-	auto useSrc = getSrc(initSR.getBegin());
+	auto useSrc = getSrc(SR.getBegin());
 	Msg msg;
 
 	addSrc(msg, useSrc);
 
 	msg.renew(Msg::KIND::USE);
-	msg.add("member", getNDName(ND));
+	msg.add("member", getNDName(FD));
 	msg.add("struct", getRDName(RD));
 	msg.add("strSrc", strSrc);
 	msg.add("strLine", SM.getPresumedLineNumber(strLoc));
 	msg.add("strCol", SM.getPresumedColumnNumber(strLoc));
 	msg.add("use_src", useSrc);
-	if (load < 0)
+	if (access == Access::Unknown)
 		msg.add("load");
 	else
-		msg.add("load", load);
+		msg.add("load", static_cast<int>(access));
 	msg.add("implicit", implicit);
 
-	bindLoc(msg, initSR);
+	bindLoc(msg, SR);
 
 	conn.write(msg);
 }
 
-void MatchCallback::handleME(const MemberExpr *ME, int store)
+void StructVisitor::setAccess(const Expr *E, Access access)
 {
-	if (!visited.insert(ME).second)
-		return;
-
-	//ME->dumpColor();
-	//auto &SM = C.getSourceManager();
-
-	auto T = ME->getBase()->getType();
-	if (auto PT = T->getAs<PointerType>())
-		T = PT->getPointeeType();
-
-	if (auto ST = T->getAsStructureType()) {
-		handleUse(ME, ST->getDecl(), store);
-	} else if (auto RD = T->getAsRecordDecl()) {
-		handleUse(ME, RD, store);
-	} else {
-		llvm::errs() << __PRETTY_FUNCTION__ << ": unhandled type\n";
-		ME->getSourceRange().dump(SM);
-		ME->dumpColor();
-		T->dump();
-		abort();
-	}
+	if (auto ME = llvm::dyn_cast<MemberExpr>(E->IgnoreParens()))
+		accesses[ME] = access;
 }
 
-std::string MatchCallback::getNDName(const NamedDecl *ND)
+bool StructVisitor::VisitImplicitCastExpr(ImplicitCastExpr *ICE)
+{
+	// this is what a load is in clang
+	if (ICE->getCastKind() == CK_LValueToRValue)
+		setAccess(ICE->getSubExpr(), Access::Load);
+
+	return true;
+}
+
+bool StructVisitor::VisitBinaryOperator(BinaryOperator *BO)
+{
+	// including compound assignments (+=, ...)
+	if (BO->isAssignmentOp())
+		setAccess(BO->getLHS(), Access::Store);
+
+	return true;
+}
+
+bool StructVisitor::VisitUnaryOperator(UnaryOperator *UO)
+{
+	if (UO->isIncrementDecrementOp())
+		setAccess(UO->getSubExpr(), Access::Store);
+
+	return true;
+}
+
+bool StructVisitor::VisitMemberExpr(MemberExpr *ME)
+{
+	Access access = Access::Unknown;
+	if (auto it = accesses.find(ME); it != accesses.end()) {
+		access = it->second;
+		accesses.erase(it);
+	}
+
+	auto FD = llvm::dyn_cast<FieldDecl>(ME->getMemberDecl());
+	if (!FD)
+		return true;
+
+	// the implicit 'x.<anonymous>' in 'x.member_of_anonymous_struct'
+	if (FD->isAnonymousStructOrUnion())
+		return true;
+
+	handleUse(ME->getSourceRange(), FD, access, false);
+
+	return true;
+}
+
+std::string StructVisitor::getNDName(const NamedDecl *ND)
 {
 	if (!ND->getIdentifier())
 		return "<unnamed>";
@@ -282,7 +327,7 @@ std::string MatchCallback::getNDName(const NamedDecl *ND)
 	return ND->getNameAsString();
 }
 
-std::string MatchCallback::getRDName(const RecordDecl *RD)
+std::string StructVisitor::getRDName(const RecordDecl *RD)
 {
 	if (RD->isAnonymousStructOrUnion())
 		return "<anonymous>";
@@ -290,7 +335,7 @@ std::string MatchCallback::getRDName(const RecordDecl *RD)
 	return getNDName(RD);
 }
 
-void MatchCallback::handleRD(const RecordDecl *RD)
+void StructVisitor::handleRD(const RecordDecl *RD)
 {
 	//RD->dumpColor();
 
@@ -364,82 +409,90 @@ void MatchCallback::handleRD(const RecordDecl *RD)
 	}
 }
 
-void MatchCallback::handleILE(const InitListExpr *ILE, ASTContext *AC)
+bool StructVisitor::VisitRecordDecl(RecordDecl *RD)
 {
-	auto T = ILE->getType().getCanonicalType();
-	// only struct initializers carry member uses; unions, arrays, scalars,
-	// _Complex, vectors, _Atomic, etc. are not interesting
-	if (auto RT = T->getAsStructureType()) {
-		auto RD = RT->getDecl();
-		//RD->dumpColor();
-		for (auto field: RD->fields()) {
-			SourceRange SR;
-			bool implicit = true;
-			auto idx = field->getFieldIndex();
-			if (idx < ILE->getNumInits()) {
-				auto init = ILE->getInit(idx);
-				if (!init) {
-					llvm::errs() << "null initializer for " <<
-							field->getFieldIndex() << "\n";
-					field->dumpColor();
-					RD->dumpColor();
-					ILE->dumpColor();
-					abort();
-				}
+	if (RD->isThisDeclarationADefinition())
+		handleRD(RD);
 
-				SR = init->getSourceRange();
-				implicit = llvm::isa<ImplicitValueInitExpr>(init);
-
-				/*llvm::errs() << "field " << field->getFieldIndex() << "\n";
-				field->dumpColor();
-				llvm::errs() << "init\n";
-				init->dumpColor();
-				SR.dump(SM);*/
-			}
-			// implicit initializers have invalid SR, so have nested ILEs
-			if (SR.isInvalid()) {
-				auto parent = DynTypedNode::create(*ILE);
-				auto &map = AC->getParentMapContext();
-				for (unsigned jumps = 1;; jumps++) {
-					SR = parent.getSourceRange();
-					if (SR.isValid())
-						break;
-					parent = map.getParents(parent)[0];
-					if (!parent.get<InitListExpr>()) {
-						llvm::errs() << "idx=" << idx << " jumps=" <<
-								jumps << "\n";
-						field->dumpColor();
-						RD->dumpColor();
-						ILE->dumpColor();
-						parent.dump(llvm::errs(), *AC);
-						abort();
-					}
-				}
-			}
-
-			handleUse(SR, field, RD, 0, implicit);
-		}
-	}
+	return true;
 }
 
-void MatchCallback::run(const MatchFinder::MatchResult &res)
+void StructVisitor::handleInit(const FieldDecl *FD, const Expr *init,
+			       const SourceRange &fallbackSR)
 {
-	if (auto ME = res.Nodes.getNodeAs<MemberExpr>("MESTORE"))
-		handleME(ME, 0);
+	SourceRange SR;
+	bool implicit = true;
 
-	if (auto ME = res.Nodes.getNodeAs<MemberExpr>("MELOAD"))
-		handleME(ME, 1);
-
-	if (auto ME = res.Nodes.getNodeAs<MemberExpr>("ME"))
-		handleME(ME, -1);
-
-	if (auto RD = res.Nodes.getNodeAs<RecordDecl>("RD")) {
-		if (RD->isThisDeclarationADefinition())
-			handleRD(RD);
+	if (init) {
+		SR = init->getSourceRange();
+		implicit = llvm::isa<ImplicitValueInitExpr>(init);
 	}
-	if (auto ILE = res.Nodes.getNodeAs<InitListExpr>("ILE")) {
-		handleILE(ILE, res.Context);
+
+	// implicit initializers have invalid SR, so have nested ILEs with
+	// elided braces
+	if (SR.isInvalid())
+		SR = fallbackSR;
+
+	handleUse(SR, FD, Access::Store, implicit);
+
+	if (!init)
+		return;
+
+	if (auto sub = llvm::dyn_cast<InitListExpr>(init))
+		handleILE(sub, SR);
+	else if (auto DIUE = llvm::dyn_cast<DesignatedInitUpdateExpr>(init))
+		handleILE(DIUE->getUpdater(), SR);
+}
+
+/*
+ * @ILE is in the semantic form, i.e. one init per field, ordered like the
+ * fields, designators resolved, nested ILEs present even for elided braces.
+ */
+void StructVisitor::handleILE(const InitListExpr *ILE, SourceRange fallbackSR)
+{
+	if (!visitedILEs.insert(ILE).second)
+		return;
+
+	if (auto SR = ILE->getSourceRange(); SR.isValid())
+		fallbackSR = SR;
+
+	auto T = ILE->getType().getCanonicalType();
+	if (auto RT = T->getAs<RecordType>()) {
+		auto RD = RT->getDecl()->getDefinition();
+		if (!RD)
+			return;
+
+		if (RD->isUnion()) {
+			auto FD = ILE->getInitializedFieldInUnion();
+			if (FD && ILE->getNumInits())
+				handleInit(FD, ILE->getInit(0), fallbackSR);
+			return;
+		}
+
+		for (auto FD : RD->fields()) {
+			auto idx = FD->getFieldIndex();
+			handleInit(FD, idx < ILE->getNumInits() ? ILE->getInit(idx) : nullptr,
+				   fallbackSR);
+		}
+	} else if (T->isArrayType()) {
+		for (auto init : ILE->inits()) {
+			if (auto sub = llvm::dyn_cast_or_null<InitListExpr>(init))
+				handleILE(sub, fallbackSR);
+			else if (auto DIUE = llvm::dyn_cast_or_null<DesignatedInitUpdateExpr>(init))
+				handleILE(DIUE->getUpdater(), fallbackSR);
+		}
 	}
+	// other types (scalars, _Complex, vectors, ...) carry no member uses
+}
+
+bool StructVisitor::VisitInitListExpr(InitListExpr *ILE)
+{
+	// RecursiveASTVisitor visits only the syntactic form
+	auto sem = ILE->isSemanticForm() ? ILE : ILE->getSemanticForm();
+	if (sem)
+		handleILE(sem, ILE->getSourceRange());
+
+	return true;
 }
 
 void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
@@ -456,42 +509,11 @@ void MyChecker::checkEndOfTranslationUnit(const TranslationUnitDecl *TU,
 	if (conn.open() < 0)
 		return;
 
-	//TU->dumpColor();
-
 	auto basePathStr = A.getAnalyzerOptions().getCheckerStringOption(this, "basePath");
 	std::filesystem::path basePath(basePathStr.str());
 
-	MatchCallback CB(A.getSourceManager(), conn, basePath);
-
-	MatchFinder FRD;
-	FRD.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource, recordDecl().bind("RD")),
-		     &CB);
-	FRD.matchAST(A.getASTContext());
-
-	MatchFinder F;
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      binaryOperator(isAssignmentOperator(),
-					     hasLHS(memberExpr().bind("MESTORE")))),
-		     &CB);
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      binaryOperator(eachOf(hasLHS(memberExpr().bind("MELOAD")),
-						    hasRHS(memberExpr().bind("MELOAD"))))),
-		     &CB);
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      unaryOperator(hasOperatorName("!"), hasUnaryOperand(memberExpr().bind("MELOAD")))),
-		     &CB);
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      callExpr(forEach(memberExpr().bind("MELOAD")))),
-		     &CB);
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource,
-			      memberExpr(has(memberExpr())).bind("MELOAD")),
-		     &CB);
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource, memberExpr().bind("ME")),
-		     &CB);
-	F.addMatcher(traverse(TK_IgnoreUnlessSpelledInSource, initListExpr().bind("ILE")),
-		     &CB);
-
-	F.matchAST(A.getASTContext());
+	StructVisitor V(A.getSourceManager(), conn, basePath);
+	V.TraverseAST(A.getASTContext());
 }
 
 extern "C" void clang_registerCheckers(CheckerRegistry &registry) {

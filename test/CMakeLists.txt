@@ -1,10 +1,14 @@
 list(APPEND test_files
+	anon-member.c
+	array-ILE.c
 	binop-load.c
 	call-load.c
 	complex-ILE.c
+	load-store.c
 	nested_struct.c
 	packed.c
 	same-line.c
+	union-ILE.c
 )
 
 set(LLVM_OPTIONAL_SOURCES ${test_files}
