@@ -49,6 +49,9 @@ class MembersController < ApplicationController
       @members = @members.where("source.src LIKE ? ESCAPE '\\'", params[:filter_file])
     end
     @members = @members.left_joins({:struct => :source})
+    if params[:nomacro] == '1'
+      @members = @members.merge(MyStruct.nomacro)
+    end
     if params[:nopacked] == '1'
       @members = @members.merge(MyStruct.nopacked)
     end
