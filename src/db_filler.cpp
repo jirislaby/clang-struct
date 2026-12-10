@@ -3,6 +3,7 @@
 #include <csignal>
 #include <cxxopts.hpp>
 #include <iostream>
+#include <unordered_set>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -75,6 +76,7 @@ void handledMain(int argc, char **argv)
 		RunEx(sqlConn.lastError()).raise();
 
 	Message<std::string_view> msg;
+	std::unordered_set<size_t> seen;
 	bool should_commit = false;
 
 	while (true) {
@@ -92,7 +94,12 @@ void handledMain(int argc, char **argv)
 			continue;
 		}
 
-		if (!Batch::forEach(*msgStr, [&msg](std::string_view msgStr) {
+		if (!Batch::forEach(*msgStr, [&msg, &seen](std::string_view msgStr) {
+				// structs, members, and uses from headers are sent by
+				// every TU including them; skip the exact duplicates
+				// cheaply instead of failing on UNIQUE in the DB
+				if (!seen.insert(std::hash<std::string_view>{}(msgStr)).second)
+					return;
 				msg.deserialize(msgStr);
 				sqlConn.handleMessage(msg);
 			}))
