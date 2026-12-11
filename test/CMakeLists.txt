@@ -16,6 +16,7 @@ list(APPEND test_files
 	same-line.c
 	skip.mod.c
 	static-assert.c
+	struct-group.c
 	typedef-anon.c
 	union-ILE.c
 )

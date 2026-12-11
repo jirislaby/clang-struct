@@ -99,6 +99,7 @@ private:
 	};
 
 	void bindLoc(Msg &msg, const SourceRange &SR);
+	SourceRange getMemberRange(const SourceRange &SR, const SourceLocation &RDLoc);
 	const std::string &getSrc(const SourceLocation &SLOC);
 	void addSrc(Msg &msg, const std::string &src);
 
@@ -225,6 +226,29 @@ void StructVisitor::bindLoc(Msg &msg, const SourceRange &SR)
 	msg.add("begCol", SM.getPresumedColumnNumber(SR.getBegin()));
 	msg.add("endLine", SM.getPresumedLineNumber(SR.getEnd()));
 	msg.add("endCol", SM.getPresumedColumnNumber(SR.getEnd()));
+}
+
+/*
+ * Members written in a macro argument (as in struct_group(name, MEMBERS))
+ * would all get the location of the macro expansion. Use the location
+ * where they are spelled in the file instead, provided it is sane: in the
+ * file of the record and not reversed.
+ */
+SourceRange StructVisitor::getMemberRange(const SourceRange &SR,
+					  const SourceLocation &RDLoc)
+{
+	if (!SR.getBegin().isMacroID() && !SR.getEnd().isMacroID())
+		return SR;
+
+	auto beg = SM.getFileLoc(SR.getBegin());
+	auto end = SM.getFileLoc(SR.getEnd());
+	auto RDFile = SM.getFileID(SM.getFileLoc(RDLoc));
+
+	if (SM.getFileID(beg) != RDFile || SM.getFileID(end) != RDFile ||
+	    SM.isBeforeInTranslationUnit(end, beg))
+		return SR;
+
+	return { beg, end };
 }
 
 const std::string &StructVisitor::getSrc(const SourceLocation &SLOC)
@@ -556,7 +580,7 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 		//f->dumpColor();
 		/*llvm::errs() << __func__ << ": " << RD->getNameAsString() <<
 				"." << f->getNameAsString() << "\n";*/
-		auto SR = f->getSourceRange();
+		auto SR = getMemberRange(f->getSourceRange(), RDSR.getBegin());
 		msg.renew(Msg::KIND::MEMBER);
 		msg.add("name", getNDName(f));
 		msg.add("idx", f->getFieldIndex());
