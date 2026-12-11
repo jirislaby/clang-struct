@@ -57,6 +57,7 @@ ActiveRecord::Schema[8.0].define(version: 0) do
     t.integer "begCol", null: false
     t.integer "endLine"
     t.integer "endCol"
+    t.index ["name"], name: "struct_name"
   end
 
   create_table "use", id: :integer, default: nil, force: :cascade do |t|

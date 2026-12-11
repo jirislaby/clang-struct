@@ -114,6 +114,9 @@ void handledMain(int argc, char **argv)
 			RunEx("SQL commit failed").raise();
 	}
 	sqlConn.exec("VACUUM;");
+	// without the statistics, SQLite would not use the struct_name index for
+	// the frontend's default order and would sort all the members instead
+	sqlConn.exec("ANALYZE;");
 	std::cerr << "bye\n";
 }
 

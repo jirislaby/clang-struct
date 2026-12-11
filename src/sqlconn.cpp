@@ -58,6 +58,11 @@ bool SQLConn::createDB()
 		}},
 	};
 
+	// for the frontend's default listing order (struct name)
+	static const Indices indices {
+		{ "struct_name", "struct(name)" },
+	};
+
 	static const Triggers triggers {
 		{ "TRIG_use_A_INS AFTER INSERT ON use", "UPDATE member SET uses = uses+1, "
 			"loads = loads + (NEW.load IS 1), "
@@ -108,7 +113,8 @@ bool SQLConn::createDB()
 		},
 	};
 
-	return createTables(tables) && createTriggers(triggers) && createViews(views);
+	return createTables(tables) && createIndices(indices) &&
+		createTriggers(triggers) && createViews(views);
 }
 
 bool SQLConn::prepDB()
