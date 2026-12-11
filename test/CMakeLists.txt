@@ -17,7 +17,7 @@ list(APPEND test_files
 	skip.mod.c
 	static-assert.c
 	struct-group.c
-	typedef-anon.c
+	unnamed-name.c
 	union-ILE.c
 )
 

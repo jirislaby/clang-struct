@@ -123,6 +123,7 @@ private:
 
 	static std::string getNDName(const NamedDecl *ND);
 	static std::string getRDName(const RecordDecl *RD);
+	static const DeclaratorDecl *getDeclaratorOf(const RecordDecl *RD);
 	static const char *getRDType(const RecordDecl *RD);
 	static unsigned getRDOrdinal(const RecordDecl *RD);
 	const std::string &getRDKey(const RecordDecl *RD);
@@ -445,12 +446,55 @@ std::string StructVisitor::getRDName(const RecordDecl *RD)
 	if (RD->isAnonymousStructOrUnion())
 		return "<anonymous>";
 
-	// typedef struct { ... } foo_t;
-	if (!RD->getIdentifier())
+	if (!RD->getIdentifier()) {
+		// typedef struct { ... } foo_t;
 		if (auto TD = RD->getTypedefNameForAnonDecl())
 			return TD->getNameAsString();
+		// struct { ... } foo; (or *foo, foo[N], ...)
+		if (auto DD = getDeclaratorOf(RD))
+			return DD->getNameAsString();
+	}
 
 	return getNDName(RD);
+}
+
+/*
+ * The first field or variable declared using the unnamed record \p RD as
+ * its type (possibly through pointers and arrays). It follows the record
+ * in the same context.
+ */
+const DeclaratorDecl *StructVisitor::getDeclaratorOf(const RecordDecl *RD)
+{
+	bool seen = false;
+
+	for (const auto *D : RD->getLexicalDeclContext()->decls()) {
+		if (!seen) {
+			seen = D == RD;
+			continue;
+		}
+
+		auto DD = llvm::dyn_cast<DeclaratorDecl>(D);
+		if (!DD || (!llvm::isa<FieldDecl>(DD) && !llvm::isa<VarDecl>(DD)))
+			continue;
+		if (!DD->getIdentifier())
+			continue;
+
+		auto T = DD->getType().getTypePtr();
+		for (;;) {
+			if (auto AT = T->getAsArrayTypeUnsafe())
+				T = AT->getElementType().getTypePtr();
+			else if (T->isPointerType())
+				T = T->getPointeeType().getTypePtr();
+			else
+				break;
+		}
+
+		auto TRD = T->getAsRecordDecl();
+		if (TRD && TRD->getCanonicalDecl() == RD->getCanonicalDecl())
+			return DD;
+	}
+
+	return nullptr;
 }
 
 const char *StructVisitor::getRDType(const RecordDecl *RD)
