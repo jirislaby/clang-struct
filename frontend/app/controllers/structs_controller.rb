@@ -53,13 +53,13 @@ class StructsController < ApplicationController
 
   def show
     @struct = MyStruct.left_joins(:source).select('struct.*', 'source.src AS src_file').find(params[:id])
-    @title = @struct.name + (@struct.type == 's' ? ' (struct)' : ' (union)')
+    @title = helpers.record_label(@struct.type, @struct.name, @struct.name_kind)
 
     # the records this one is nested in, outermost first
     @ancestors = []
     parent = @struct.parent
     while parent && @ancestors.length < 32
-      ancestor = MyStruct.select(:id, :parent, :type, :name).find_by(id: parent)
+      ancestor = MyStruct.find_by(id: parent)
       break unless ancestor
       @ancestors.unshift(ancestor)
       parent = ancestor.parent

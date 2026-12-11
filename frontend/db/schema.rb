@@ -48,6 +48,7 @@ ActiveRecord::Schema[8.0].define(version: 0) do
     t.integer "parent"
     t.text "type", null: false
     t.text "name", null: false
+    t.text "nameKind", null: false
     t.text "attrs"
     t.integer "packed", null: false
     t.integer "inMacro", null: false

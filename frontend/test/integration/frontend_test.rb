@@ -37,15 +37,31 @@ class FrontendTest < ActionDispatch::IntegrationTest
     assert_select "h1 .backlink a", 2
     assert_select "h1 .backlink a[href=?]", struct_path(4), text: "struct M"
     assert_select "h1 .backlink a[href=?]", struct_path(5), text: "union <anonymous>"
+    assert_match(/› struct {…} named/, css_select("h1").text.squish)
 
     get struct_path(1)
     assert_select "h1 .backlink", 0
   end
 
+  test "names from typedefs and declarators are marked" do
+    get structs_path
+    rows = css_select("table.structs tbody tr td:first-child").map { |td| td.text.squish }
+    assert_includes rows, "struct X (src)"
+    assert_includes rows, "union {…} named (src)"
+    assert_includes rows, "typedef struct {…} foo_t (src)"
+    assert_includes rows, "union <anonymous> (src)"
+
+    get struct_path(3)
+    assert_select "title", "union {…} named – clang-struct"
+
+    get members_path(filter_struct: "named")
+    assert_select "td", text: /union {…} named/
+  end
+
   test "title is escaped" do
     get struct_path(2)
-    assert_select "title", "<anonymous> (union) – clang-struct"
-    assert_no_match(/<title><anonymous>/, response.body)
+    assert_select "title", "union <anonymous> – clang-struct"
+    assert_no_match(/<title>union <anonymous>/, response.body)
   end
 
   test "source links fall back to sha" do

@@ -15,6 +15,7 @@ x:
   key: include/x.h:1:1:s:X
   type: s
   name: X
+  nameKind: tag
   packed: 0
   inMacro: 0
   src: 1
@@ -29,6 +30,7 @@ anon_union:
   parent: 1
   type: u
   name: <anonymous>
+  nameKind: none
   packed: 0
   inMacro: 0
   src: 1
@@ -42,7 +44,8 @@ named_union:
   key: include/x.h:1:1:s:X/1
   parent: 1
   type: u
-  name: <unnamed>
+  name: named
+  nameKind: decl
   packed: 0
   inMacro: 0
   src: 1
@@ -53,15 +56,17 @@ named_union:
 
 # struct M { expand(int a;); }; with all the records coming from the macro
 # expansion at 8:2, see test/macro-expand.c
-<% { 4 => [nil, 's', 'M', 7, 1, 0, 'include/x.h:7:1:s:M'],
-     5 => [4, 'u', '<anonymous>', 8, 2, 1, 'include/x.h:7:1:s:M/0'],
-     6 => [5, 's', '<unnamed>', 8, 2, 1, 'include/x.h:7:1:s:M/0/0'] }.each do |id, (parent, type, name, line, col, macro, key)| %>
+<% { 4 => [nil, 's', 'M', 'tag', 7, 1, 0, 'include/x.h:7:1:s:M'],
+     5 => [4, 'u', '<anonymous>', 'none', 8, 2, 1, 'include/x.h:7:1:s:M/0'],
+     6 => [5, 's', 'named', 'decl', 8, 2, 1, 'include/x.h:7:1:s:M/0/0'],
+     7 => [nil, 's', 'foo_t', 'typedef', 20, 1, 0, 'include/x.h:20:1:s:foo_t'] }.each do |id, (parent, type, name, name_kind, line, col, macro, key)| %>
 macro_<%= id %>:
   id: <%= id %>
   key: <%= key %>
   parent: <%= parent.to_json %>
   type: <%= type %>
   name: "<%= name %>"
+  nameKind: <%= name_kind %>
   packed: 0
   inMacro: <%= macro %>
   src: 1

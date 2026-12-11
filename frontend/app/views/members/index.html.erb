@@ -20,7 +20,7 @@
       <tbody>
         <% @members.each do |member| %>
           <tr id="et<%= member.id %>">
-            <td><%= member.struct_type == 's' ? 'struct' : 'union' %> <%= link_to(member.struct_name, struct_path(member.struct_id)) %>
+            <td><%= record_link(member.struct_type, member.struct_name, member.struct_name_kind, struct_path(member.struct_id)) %>
             (<%= src_link_to('src', @run_version, member.src_file, member.struct_begLine) %>)</td>
             <td><%= link_to(member.name, struct_use_path(member.struct_id, member)) %>
             (<%= src_link_to('src', @run_version, member.src_file, member.begLine) %>)</td>

@@ -78,12 +78,13 @@ class MembersController < ApplicationController
       @next_page = 0
     end
 
-    @members = @members.select('member.*', 'member.struct AS struct_id',
-                               'struct.type AS struct_type',
-                               'struct.name AS struct_name',
-                               'struct.begLine AS struct_begLine',
-                               'source.src AS src_file').
-      order(order)
+    columns = ['member.*', 'member.struct AS struct_id',
+               'struct.type AS struct_type',
+               'struct.name AS struct_name',
+               'struct.begLine AS struct_begLine',
+               'source.src AS src_file']
+    columns << 'struct.nameKind AS struct_name_kind' if MyStruct.column_names.include?('nameKind')
+    @members = @members.select(*columns).order(order)
 
     respond_to do |format|
       format.html
