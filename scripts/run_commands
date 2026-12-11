@@ -26,6 +26,8 @@ from typing import NotRequired, TypedDict
 
 DB_FILE = Path('structs.db')
 PLUGIN_ARG_PREFIX = '-fplugin-arg-clang_struct-'
+# how often (in seconds, at least) to report the progress with -s
+PROGRESS_PERIOD = 30
 
 
 @dataclass(frozen=True)
@@ -261,13 +263,17 @@ class Runner:
         remaining = self.total - self.started
         if self.opts.silent == 0:
             print(f'{self.started}|{remaining} {file}', flush=True)
-        elif self.opts.silent == 1 and time.monotonic() - self.period > 30:
-            self.period = time.monotonic()
-            elapsed = self.period - self.start_time
+        elif self.opts.silent == 1 and time.monotonic() - self.period > PROGRESS_PERIOD:
+            # reported only when a command starts, so the period varies
+            now = time.monotonic()
+            period = now - self.period
+            elapsed = now - self.start_time
             projected = elapsed * self.total / self.started
-            print(f'Processed {self.started - self.period_started} files in a minute. '
-                  f'{remaining} remaining. {time_m_s(elapsed)}/{time_m_s(projected)}',
+            print(f'Processed {self.started - self.period_started} files in '
+                  f'{time_m_s(period)}. {remaining} remaining. '
+                  f'{time_m_s(elapsed)}/{time_m_s(projected)}',
                   file=sys.stderr)
+            self.period = now
             self.period_started = self.started
 
     def _run(self, entry: CompileCommand) -> None:
