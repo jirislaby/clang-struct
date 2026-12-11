@@ -122,8 +122,13 @@ private:
 			const SourceRange &fallbackSR);
 
 	static std::string getNDName(const NamedDecl *ND);
-	static std::string getRDName(const RecordDecl *RD);
-	static const char *getRDNameKind(const RecordDecl *RD);
+	struct RDName {
+		std::string name;
+		// see getRDName()
+		const char *kind;
+	};
+	const RDName &getRDName(const RecordDecl *RD);
+	static RDName computeRDName(const RecordDecl *RD);
 	static const DeclaratorDecl *getDeclaratorOf(const RecordDecl *RD);
 	static const char *getRDType(const RecordDecl *RD);
 	static unsigned getRDOrdinal(const RecordDecl *RD);
@@ -138,6 +143,7 @@ private:
 	std::set<std::string> sources;
 	std::unordered_map<const char *, std::string> srcCache;
 	std::unordered_map<const RecordDecl *, std::string> keyCache;
+	std::unordered_map<const RecordDecl *, RDName> nameCache;
 	std::unordered_map<std::string, unsigned> topKeyCount;
 	std::vector<Use> uses;
 	std::map<UseKey, size_t> usesIdx;
@@ -442,77 +448,66 @@ std::string StructVisitor::getNDName(const NamedDecl *ND)
 	return ND->getNameAsString();
 }
 
-std::string StructVisitor::getRDName(const RecordDecl *RD)
+/*
+ * The name of the record and where it comes from: the tag, a typedef, a
+ * declarator, or nowhere (<anonymous>, <unnamed>).
+ */
+const StructVisitor::RDName &StructVisitor::getRDName(const RecordDecl *RD)
+{
+	auto [it, inserted] = nameCache.try_emplace(RD);
+	if (inserted)
+		it->second = computeRDName(RD);
+	return it->second;
+}
+
+StructVisitor::RDName StructVisitor::computeRDName(const RecordDecl *RD)
 {
 	if (RD->isAnonymousStructOrUnion())
-		return "<anonymous>";
+		return { "<anonymous>", "none" };
 
-	if (!RD->getIdentifier()) {
-		// typedef struct { ... } foo_t;
-		if (auto TD = RD->getTypedefNameForAnonDecl())
-			return TD->getNameAsString();
-		// struct { ... } foo; (or *foo, foo[N], ...)
-		if (auto DD = getDeclaratorOf(RD))
-			return DD->getNameAsString();
-	}
+	if (RD->getIdentifier())
+		return { RD->getNameAsString(), "tag" };
 
-	return getNDName(RD);
+	// typedef struct { ... } foo_t;
+	if (auto TD = RD->getTypedefNameForAnonDecl())
+		return { TD->getNameAsString(), "typedef" };
+
+	// struct { ... } foo; (or *foo, foo[N], ...)
+	if (auto DD = getDeclaratorOf(RD))
+		return { DD->getNameAsString(), "decl" };
+
+	return { "<unnamed>", "none" };
 }
 
 /*
- * The first field or variable declared using the unnamed record \p RD as
- * its type (possibly through pointers and arrays). It follows the record
- * in the same context.
+ * The field or variable declared using the unnamed record \p RD as its type
+ * (possibly through pointers and arrays), as in struct { ... } foo;. The
+ * (first) declarator of a declaration immediately follows the record in its
+ * context. Look no further: e.g. in typedef struct { ... } *foo_p; foo_p x;,
+ * x is not a declarator of the record.
  */
 const DeclaratorDecl *StructVisitor::getDeclaratorOf(const RecordDecl *RD)
 {
-	bool seen = false;
+	auto DD = llvm::dyn_cast_or_null<DeclaratorDecl>(RD->getNextDeclInContext());
+	if (!DD || (!llvm::isa<FieldDecl>(DD) && !llvm::isa<VarDecl>(DD)) ||
+	    !DD->getIdentifier())
+		return nullptr;
 
-	for (const auto *D : RD->getLexicalDeclContext()->decls()) {
-		if (!seen) {
-			seen = D == RD;
-			continue;
-		}
-
-		auto DD = llvm::dyn_cast<DeclaratorDecl>(D);
-		if (!DD || (!llvm::isa<FieldDecl>(DD) && !llvm::isa<VarDecl>(DD)))
-			continue;
-		if (!DD->getIdentifier())
-			continue;
-
-		auto T = DD->getType().getTypePtr();
-		for (;;) {
-			if (auto AT = T->getAsArrayTypeUnsafe())
-				T = AT->getElementType().getTypePtr();
-			else if (T->isPointerType())
-				T = T->getPointeeType().getTypePtr();
-			else
-				break;
-		}
-
-		auto TRD = T->getAsRecordDecl();
-		if (TRD && TRD->getCanonicalDecl() == RD->getCanonicalDecl())
-			return DD;
+	auto T = DD->getType().getTypePtr();
+	for (;;) {
+		if (auto AT = T->getAsArrayTypeUnsafe())
+			T = AT->getElementType().getTypePtr();
+		else if (T->isPointerType())
+			T = T->getPointeeType().getTypePtr();
+		else
+			break;
 	}
 
-	return nullptr;
-}
+	auto TRD = T->getAsRecordDecl();
+	if (TRD && TRD->getCanonicalDecl() == RD->getCanonicalDecl())
+		return DD;
 
-/*
- * Where getRDName() takes the name from: the tag, a typedef, a declarator,
- * or nowhere (<anonymous>, <unnamed>).
- */
-const char *StructVisitor::getRDNameKind(const RecordDecl *RD)
-{
-	if (RD->isAnonymousStructOrUnion())
-		return "none";
-	if (RD->getIdentifier())
-		return "tag";
-	if (RD->getTypedefNameForAnonDecl())
-		return "typedef";
-	if (getDeclaratorOf(RD))
-		return "decl";
-	return "none";
+	return nullptr;
 }
 
 const char *StructVisitor::getRDType(const RecordDecl *RD)
@@ -568,7 +563,7 @@ const std::string &StructVisitor::getRDKey(const RecordDecl *RD)
 		key = getSrc(loc) + ':' +
 			std::to_string(SM.getPresumedLineNumber(loc)) + ':' +
 			std::to_string(SM.getPresumedColumnNumber(loc)) + ':' +
-			(type ? type : "?") + ':' + getRDName(RD);
+			(type ? type : "?") + ':' + getRDName(RD).name;
 		if (auto cnt = topKeyCount[key]++)
 			key += '#' + std::to_string(cnt);
 	}
@@ -581,14 +576,14 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 	//RD->dumpColor();
 
 	auto RDSR = RD->getSourceRange();
-	auto RDName = getRDName(RD);
+	const auto &[name, nameKind] = getRDName(RD);
 	const auto &src = getSrc(RDSR.getBegin());
 	Msg msg;
 
 	addSrc(msg, src);
 
 	msg.renew(Msg::KIND::STRUCT);
-	msg.add("name", RDName);
+	msg.add("name", name);
 
 	auto type = getRDType(RD);
 	if (!type) {
@@ -624,7 +619,7 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 	const auto &key = getRDKey(RD);
 	msg.add("key", key);
 	msg.add("type", std::string(type));
-	msg.add("nameKind", std::string(getRDNameKind(RD)));
+	msg.add("nameKind", std::string(nameKind));
 	msg.add("attrs", ss.str());
 	msg.add("packed", packed);
 	msg.add("inMacro", RDSR.getBegin().isMacroID());
