@@ -421,6 +421,11 @@ std::string StructVisitor::getRDName(const RecordDecl *RD)
 	if (RD->isAnonymousStructOrUnion())
 		return "<anonymous>";
 
+	// typedef struct { ... } foo_t;
+	if (!RD->getIdentifier())
+		if (auto TD = RD->getTypedefNameForAnonDecl())
+			return TD->getNameAsString();
+
 	return getNDName(RD);
 }
 
