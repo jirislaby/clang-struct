@@ -479,6 +479,24 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 	msg.add("inMacro", RDSR.getBegin().isMacroID());
 	msg.add("src", src);
 	bindLoc(msg, RDSR);
+
+	// the parent was visited (and stored) before, see StructVisitor
+	std::string parentName;
+	if (auto PRD = llvm::dyn_cast<RecordDecl>(RD->getLexicalParent())) {
+		auto PSR = PRD->getSourceRange();
+		parentName = getRDName(PRD);
+		msg.add("parName", parentName);
+		msg.add("parSrc", getSrc(PSR.getBegin()));
+		msg.add("parBegLine", SM.getPresumedLineNumber(PSR.getBegin()));
+		msg.add("parBegCol", SM.getPresumedColumnNumber(PSR.getBegin()));
+	} else {
+		// sqlite3_reset() keeps the bindings, so clear them explicitly
+		msg.add("parName");
+		msg.add("parSrc");
+		msg.add("parBegLine");
+		msg.add("parBegCol");
+	}
+
 	conn.write(msg);
 
 	for (const auto &f : RD->fields()) {

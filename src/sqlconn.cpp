@@ -113,8 +113,13 @@ bool SQLConn::prepDB()
 	const Statements stmts {
 		{ insSrc, "INSERT INTO source(src) VALUES (:src);" },
 		{ insStr, "INSERT INTO "
-				"struct(type, name, attrs, packed, inMacro, src, begLine, begCol, endLine, endCol) "
-				"VALUES (:type, :name, :attrs, :packed, :inMacro, "
+				"struct(parent, type, name, attrs, packed, inMacro, src, begLine, begCol, endLine, endCol) "
+				"VALUES ("
+				"(SELECT id FROM struct "
+				  "WHERE src = (SELECT id FROM source WHERE src = :parSrc) AND "
+				  "begLine = :parBegLine AND begCol = :parBegCol AND "
+				  "name = :parName), "
+				":type, :name, :attrs, :packed, :inMacro, "
 				"(SELECT id FROM source WHERE src=:src), "
 				":begLine, :begCol, :endLine, :endCol);" },
 		{ insMem, "INSERT INTO "
