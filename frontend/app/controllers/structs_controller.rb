@@ -54,16 +54,22 @@ class StructsController < ApplicationController
   def show
     @struct = MyStruct.left_joins(:source).select('struct.*', 'source.src AS src_file').find(params[:id])
     @title = @struct.name + (@struct.type == 's' ? ' (struct)' : ' (union)')
-    base = Member.left_joins(:struct).select('member.id', 'member.struct', 'struct.src', 'member.begLine', 'member.begCol', '0').where(:struct => params[:id])
-    #recursive =
-    @members = Member.find_by_sql(<<SQL
-      WITH RECURSIVE nested(id, struct, src, begLine, begCol, level) AS (
-        #{base.to_sql}
-        UNION
-        SELECT member.id, member.struct, struct.src, member.begLine, member.begCol, level + 1 FROM nested INNER JOIN struct ON struct.id != nested.struct AND struct.src = nested.src AND struct.begLine = nested.begLine AND struct.begCol = nested.begCol LEFT JOIN member ON struct.id = member.struct WHERE level < 10)
-      SELECT level, member.*, member.struct AS struct_id FROM nested NATURAL JOIN member ORDER BY begLine, begCol;
-SQL
-    )
+    # Members of the struct and of all records nested in it (via parent),
+    # ordered as in the source: a nested record's members go right after
+    # the member at the record's location (sort_key is a path of positions).
+    @members = Member.find_by_sql([<<~SQL, @struct.id])
+      WITH RECURSIVE tree(id, level, path) AS (
+        SELECT id, 0, '' FROM struct WHERE id = ?
+        UNION ALL
+        SELECT struct.id, tree.level + 1,
+          tree.path || printf('%08d%05d/', struct.begLine, struct.begCol)
+        FROM tree JOIN struct ON struct.parent = tree.id
+      )
+      SELECT member.*, member.struct AS struct_id, tree.level,
+        tree.path || printf('%08d%05d', member.begLine, member.begCol) AS sort_key
+      FROM tree JOIN member ON member.struct = tree.id
+      ORDER BY sort_key, tree.level, member.id;
+    SQL
 
     respond_to do |format|
       format.html
