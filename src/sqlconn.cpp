@@ -16,6 +16,8 @@ bool SQLConn::createDB()
 		}},
 		{ "struct", {
 			"id INTEGER PRIMARY KEY",
+			// see StructVisitor::getRDKey()
+			"key TEXT NOT NULL UNIQUE",
 			"parent INTEGER REFERENCES struct(id) ON DELETE CASCADE",
 			"type TEXT NOT NULL CHECK(type IN ('s', 'u'))",
 			"name TEXT NOT NULL",
@@ -25,19 +27,19 @@ bool SQLConn::createDB()
 			"src INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE",
 			"begLine INTEGER NOT NULL, begCol INTEGER NOT NULL",
 			"endLine INTEGER, endCol INTEGER",
-			"UNIQUE(name, src, begLine, begCol)",
 		}},
 		{ "member", {
 			"id INTEGER PRIMARY KEY",
 			"name TEXT NOT NULL",
 			"struct INTEGER NOT NULL REFERENCES struct(id) ON DELETE CASCADE",
+			"idx INTEGER NOT NULL",
 			"begLine INTEGER NOT NULL, begCol INTEGER NOT NULL",
 			"endLine INTEGER, endCol INTEGER",
 			"uses INTEGER NOT NULL DEFAULT 0",
 			"loads INTEGER NOT NULL DEFAULT 0",
 			"stores INTEGER NOT NULL DEFAULT 0",
 			"implicit_uses INTEGER NOT NULL DEFAULT 0",
-			"UNIQUE(struct, name, begLine, begCol)",
+			"UNIQUE(struct, idx)",
 			"CHECK(endLine >= begLine)",
 			"CHECK(uses >= loads + stores)",
 			"CHECK(uses >= implicit_uses)",
@@ -113,33 +115,23 @@ bool SQLConn::prepDB()
 	const Statements stmts {
 		{ insSrc, "INSERT INTO source(src) VALUES (:src);" },
 		{ insStr, "INSERT INTO "
-				"struct(parent, type, name, attrs, packed, inMacro, src, begLine, begCol, endLine, endCol) "
-				"VALUES ("
-				"(SELECT id FROM struct "
-				  "WHERE src = (SELECT id FROM source WHERE src = :parSrc) AND "
-				  "begLine = :parBegLine AND begCol = :parBegCol AND "
-				  "name = :parName), "
+				"struct(key, parent, type, name, attrs, packed, inMacro, src, "
+				  "begLine, begCol, endLine, endCol) "
+				"VALUES (:key, "
+				"(SELECT id FROM struct WHERE key = :parKey), "
 				":type, :name, :attrs, :packed, :inMacro, "
 				"(SELECT id FROM source WHERE src=:src), "
 				":begLine, :begCol, :endLine, :endCol);" },
 		{ insMem, "INSERT INTO "
-				"member(name, struct, begLine, begCol, endLine, endCol) "
+				"member(name, struct, idx, begLine, begCol, endLine, endCol) "
 				"VALUES (:name, "
-				"(SELECT id "
-				  "FROM struct "
-				  "WHERE src = (SELECT id FROM source WHERE src = :src) AND "
-				  "begLine = :strBegLine AND begCol = :strBegCol AND "
-				  "name = :struct), "
+				"(SELECT id FROM struct WHERE key = :strKey), :idx, "
 				":begLine, :begCol, :endLine, :endCol);" },
 		{ insUse, "INSERT INTO "
 				"use(member, src, begLine, begCol, endLine, endCol, load, implicit) "
 				"VALUES ("
-				  "(SELECT id FROM member "
-				    "WHERE name = :member AND "
-				    "struct = (SELECT id FROM struct "
-					"WHERE name = :struct AND begLine = :strLine AND "
-					"begCol = :strCol AND "
-					"src = (SELECT id FROM source WHERE src = :strSrc))), "
+				  "(SELECT id FROM member WHERE idx = :memIdx AND "
+				    "struct = (SELECT id FROM struct WHERE key = :strKey)), "
 				  "(SELECT id FROM source WHERE src = :use_src), "
 				":begLine, :begCol, :endLine, :endCol, :load, :implicit);" },
 	};

@@ -19,6 +19,7 @@ ActiveRecord::Schema[8.0].define(version: 0) do
   create_table "member", id: :integer, default: nil, force: :cascade do |t|
     t.text "name", null: false
     t.integer "struct", null: false
+    t.integer "idx", null: false
     t.integer "begLine", null: false
     t.integer "begCol", null: false
     t.integer "endLine"
@@ -43,6 +44,7 @@ ActiveRecord::Schema[8.0].define(version: 0) do
   end
 
   create_table "struct", id: :integer, default: nil, force: :cascade do |t|
+    t.text "key", null: false
     t.integer "parent"
     t.text "type", null: false
     t.text "name", null: false

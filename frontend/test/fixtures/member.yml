@@ -1,16 +1,16 @@
-<% def m(id, name, struct, line, col, uses: 0, loads: 0, stores: 0)
-  { 'id' => id, 'name' => name, 'struct' => struct, 'begLine' => line,
+<% def m(id, name, struct, idx, line, col, uses: 0, loads: 0, stores: 0)
+  { 'id' => id, 'name' => name, 'struct' => struct, 'idx' => idx, 'begLine' => line,
     'begCol' => col, 'endLine' => line, 'endCol' => col + 4, 'uses' => uses,
     'loads' => loads, 'stores' => stores, 'implicit_uses' => 0 }.to_json
 end %>
-a: <%= m(1, 'a', 1, 2, 2) %>
-anon_field: <%= m(2, '<unnamed>', 1, 3, 2) %>
-u1: <%= m(3, 'u1', 2, 4, 3, uses: 1, loads: 1) %>
-b: <%= m(4, 'b', 1, 10, 2, uses: 2, loads: 1, stores: 1) %>
-named: <%= m(5, 'named', 1, 11, 2, uses: 1) %>
-n1: <%= m(6, 'n1', 3, 12, 3, uses: 1, stores: 1) %>
-pad: <%= m(7, '__pad', 1, 14, 2) %>
-m_field: <%= m(8, '<unnamed>', 4, 8, 2) %>
-m_anon_field: <%= m(9, '<unnamed>', 5, 8, 2) %>
-m_named: <%= m(10, 'named', 5, 8, 2) %>
-m_a: <%= m(11, 'a', 6, 8, 2) %>
+a: <%= m(1, 'a', 1, 0, 2, 2) %>
+anon_field: <%= m(2, '<unnamed>', 1, 1, 3, 2) %>
+u1: <%= m(3, 'u1', 2, 0, 4, 3, uses: 1, loads: 1) %>
+b: <%= m(4, 'b', 1, 2, 10, 2, uses: 2, loads: 1, stores: 1) %>
+named: <%= m(5, 'named', 1, 3, 11, 2, uses: 1) %>
+n1: <%= m(6, 'n1', 3, 0, 12, 3, uses: 1, stores: 1) %>
+pad: <%= m(7, '__pad', 1, 4, 14, 2) %>
+m_field: <%= m(8, '<unnamed>', 4, 0, 8, 2) %>
+m_anon_field: <%= m(9, '<unnamed>', 5, 0, 8, 2) %>
+m_named: <%= m(10, 'named', 5, 1, 8, 2) %>
+m_a: <%= m(11, 'a', 6, 0, 8, 2) %>

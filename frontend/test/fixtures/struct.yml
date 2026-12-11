@@ -12,6 +12,7 @@
 # };
 x:
   id: 1
+  key: include/x.h:1:1:s:X
   type: s
   name: X
   packed: 0
@@ -24,6 +25,7 @@ x:
 
 anon_union:
   id: 2
+  key: include/x.h:1:1:s:X/0
   parent: 1
   type: u
   name: <anonymous>
@@ -37,6 +39,7 @@ anon_union:
 
 named_union:
   id: 3
+  key: include/x.h:1:1:s:X/1
   parent: 1
   type: u
   name: <unnamed>
@@ -50,10 +53,12 @@ named_union:
 
 # struct M { expand(int a;); }; with all the records coming from the macro
 # expansion at 8:2, see test/macro-expand.c
-<% { 4 => [nil, 's', 'M', 7, 1, 0], 5 => [4, 'u', '<anonymous>', 8, 2, 1],
-     6 => [5, 's', '<unnamed>', 8, 2, 1] }.each do |id, (parent, type, name, line, col, macro)| %>
+<% { 4 => [nil, 's', 'M', 7, 1, 0, 'include/x.h:7:1:s:M'],
+     5 => [4, 'u', '<anonymous>', 8, 2, 1, 'include/x.h:7:1:s:M/0'],
+     6 => [5, 's', '<unnamed>', 8, 2, 1, 'include/x.h:7:1:s:M/0/0'] }.each do |id, (parent, type, name, line, col, macro, key)| %>
 macro_<%= id %>:
   id: <%= id %>
+  key: <%= key %>
   parent: <%= parent.to_json %>
   type: <%= type %>
   name: "<%= name %>"

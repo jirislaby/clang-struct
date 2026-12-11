@@ -122,6 +122,9 @@ private:
 
 	static std::string getNDName(const NamedDecl *ND);
 	static std::string getRDName(const RecordDecl *RD);
+	static const char *getRDType(const RecordDecl *RD);
+	static unsigned getRDOrdinal(const RecordDecl *RD);
+	const std::string &getRDKey(const RecordDecl *RD);
 
 	SourceManager &SM;
 
@@ -131,6 +134,8 @@ private:
 	std::unordered_set<const InitListExpr *> visitedILEs;
 	std::set<std::string> sources;
 	std::unordered_map<const char *, std::string> srcCache;
+	std::unordered_map<const RecordDecl *, std::string> keyCache;
+	std::unordered_map<std::string, unsigned> topKeyCount;
 	std::vector<Use> uses;
 	std::map<UseKey, size_t> usesIdx;
 };
@@ -300,19 +305,14 @@ void StructVisitor::writeUse(const Use &use)
 {
 	const auto &[FD, SR, access, implicit] = use;
 	auto RD = FD->getParent()->getDefinition();
-	auto strLoc = RD->getBeginLoc();
-	const auto &strSrc = getSrc(strLoc);
 	const auto &useSrc = getSrc(SR.getBegin());
 	Msg msg;
 
 	addSrc(msg, useSrc);
 
 	msg.renew(Msg::KIND::USE);
-	msg.add("member", getNDName(FD));
-	msg.add("struct", getRDName(RD));
-	msg.add("strSrc", strSrc);
-	msg.add("strLine", SM.getPresumedLineNumber(strLoc));
-	msg.add("strCol", SM.getPresumedColumnNumber(strLoc));
+	msg.add("strKey", getRDKey(RD));
+	msg.add("memIdx", FD->getFieldIndex());
 	msg.add("use_src", useSrc);
 	if (access == Access::Unknown)
 		msg.add("load");
@@ -429,6 +429,67 @@ std::string StructVisitor::getRDName(const RecordDecl *RD)
 	return getNDName(RD);
 }
 
+const char *StructVisitor::getRDType(const RecordDecl *RD)
+{
+	if (RD->isStruct())
+		return "s";
+	if (RD->isUnion())
+		return "u";
+	return nullptr;
+}
+
+/*
+ * The index of the record among the records defined in its (lexical)
+ * parent record.
+ */
+unsigned StructVisitor::getRDOrdinal(const RecordDecl *RD)
+{
+	auto PRD = llvm::cast<RecordDecl>(RD->getLexicalParent());
+	unsigned ordinal = 0;
+
+	for (const auto *D : PRD->decls()) {
+		auto child = llvm::dyn_cast<RecordDecl>(D);
+		if (!child || !child->isThisDeclarationADefinition())
+			continue;
+		if (child == RD)
+			break;
+		ordinal++;
+	}
+
+	return ordinal;
+}
+
+/*
+ * A key identifying the record across TUs. Locations are ambiguous for
+ * records coming from one macro expansion (e.g. struct_group()) as they
+ * all share the location of the expansion. So only a top-level record is
+ * keyed by its location (plus type and name, and a counter in the rare case
+ * of a clash), a nested record is keyed by its parent and its position in
+ * there.
+ */
+const std::string &StructVisitor::getRDKey(const RecordDecl *RD)
+{
+	if (auto it = keyCache.find(RD); it != keyCache.end())
+		return it->second;
+
+	std::string key;
+	if (llvm::isa<RecordDecl>(RD->getLexicalParent())) {
+		auto PRD = llvm::cast<RecordDecl>(RD->getLexicalParent());
+		key = getRDKey(PRD) + '/' + std::to_string(getRDOrdinal(RD));
+	} else {
+		auto loc = RD->getBeginLoc();
+		auto type = getRDType(RD);
+		key = getSrc(loc) + ':' +
+			std::to_string(SM.getPresumedLineNumber(loc)) + ':' +
+			std::to_string(SM.getPresumedColumnNumber(loc)) + ':' +
+			(type ? type : "?") + ':' + getRDName(RD);
+		if (auto cnt = topKeyCount[key]++)
+			key += '#' + std::to_string(cnt);
+	}
+
+	return keyCache[RD] = std::move(key);
+}
+
 void StructVisitor::handleRD(const RecordDecl *RD)
 {
 	//RD->dumpColor();
@@ -443,12 +504,8 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 	msg.renew(Msg::KIND::STRUCT);
 	msg.add("name", RDName);
 
-	std::string type;
-	if (RD->isStruct())
-		type = "s";
-	else if (RD->isUnion())
-		type = "u";
-	else {
+	auto type = getRDType(RD);
+	if (!type) {
 		llvm::errs() << src << ": unknown RD type:\n";
 		RD->dumpColor();
 		return;
@@ -478,7 +535,9 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 		cont = true;
 	}
 
-	msg.add("type", type);
+	const auto &key = getRDKey(RD);
+	msg.add("key", key);
+	msg.add("type", std::string(type));
 	msg.add("attrs", ss.str());
 	msg.add("packed", packed);
 	msg.add("inMacro", RDSR.getBegin().isMacroID());
@@ -486,21 +545,10 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 	bindLoc(msg, RDSR);
 
 	// the parent was visited (and stored) before, see StructVisitor
-	std::string parentName;
-	if (auto PRD = llvm::dyn_cast<RecordDecl>(RD->getLexicalParent())) {
-		auto PSR = PRD->getSourceRange();
-		parentName = getRDName(PRD);
-		msg.add("parName", parentName);
-		msg.add("parSrc", getSrc(PSR.getBegin()));
-		msg.add("parBegLine", SM.getPresumedLineNumber(PSR.getBegin()));
-		msg.add("parBegCol", SM.getPresumedColumnNumber(PSR.getBegin()));
-	} else {
-		// sqlite3_reset() keeps the bindings, so clear them explicitly
-		msg.add("parName");
-		msg.add("parSrc");
-		msg.add("parBegLine");
-		msg.add("parBegCol");
-	}
+	if (auto PRD = llvm::dyn_cast<RecordDecl>(RD->getLexicalParent()))
+		msg.add("parKey", getRDKey(PRD));
+	else // sqlite3_reset() keeps the bindings, so clear it explicitly
+		msg.add("parKey");
 
 	conn.write(msg);
 
@@ -511,10 +559,8 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 		auto SR = f->getSourceRange();
 		msg.renew(Msg::KIND::MEMBER);
 		msg.add("name", getNDName(f));
-		msg.add("struct", RDName);
-		msg.add("src", src);
-		msg.add("strBegLine", SM.getPresumedLineNumber(RDSR.getBegin()));
-		msg.add("strBegCol", SM.getPresumedColumnNumber(RDSR.getBegin()));
+		msg.add("idx", f->getFieldIndex());
+		msg.add("strKey", key);
 
 		bindLoc(msg, SR);
 		conn.write(msg);

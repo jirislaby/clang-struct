@@ -4,7 +4,9 @@ list(APPEND test_files
 	binop-load.c
 	call-load.c
 	complex-ILE.c
+	key.c
 	load-store.c
+	macro-bitfield.c
 	macro-merge.c
 	nested_struct.c
 	offsetof.c
