@@ -668,10 +668,14 @@ bool StructAction::ParseArgs(const CompilerInstance &CI,
 		} else if (key == "dbFile") {
 			opts.dbFile = val.str();
 #endif
+		} else if (key == "rebuild") {
+			// ignored: only changes the command line to force kbuild
+			// to recompile everything (see run_commands --make)
 		} else {
 			auto &D = CI.getDiagnostics();
 			D.Report(D.getCustomDiagID(DiagnosticsEngine::Error,
-				"clang_struct: unknown argument '%0' (known: basePath=<dir>"
+				"clang_struct: unknown argument '%0' (known: basePath=<dir>, "
+				"rebuild=<any>"
 #ifdef STANDALONE
 				", dbFile=<file>"
 #endif

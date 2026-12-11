@@ -214,7 +214,11 @@ def stop_db_filler(daemon: 'subprocess.Popen[bytes]') -> None:
 def run_make(opts: Options) -> int:
     """Build (and index) the kernel in one pass: the plugin runs along with
     the compilation of every file."""
-    kcflags = ' '.join([os.environ.get('KCFLAGS', ''), *plugin_flags(opts)]).strip()
+    # the unique (ignored) argument changes the command line, so kbuild
+    # recompiles (and hence indexes) all files, even in an already built tree
+    rebuild = f'{PLUGIN_ARG_PREFIX}rebuild={time.time_ns()}'
+    kcflags = ' '.join([os.environ.get('KCFLAGS', ''), *plugin_flags(opts),
+                        rebuild]).strip()
     cmd = ['make', *opts.make_args, f'KCFLAGS={kcflags}']
     if opts.verbose:
         print(f'Running: {shlex.join(cmd)}', file=sys.stderr)
