@@ -130,6 +130,7 @@ private:
 	const RDName &getRDName(const RecordDecl *RD);
 	static RDName computeRDName(const RecordDecl *RD);
 	static const DeclaratorDecl *getDeclaratorOf(const RecordDecl *RD);
+	bool isSkipped(const RecordDecl *RD);
 	static const char *getRDType(const RecordDecl *RD);
 	static unsigned getRDOrdinal(const RecordDecl *RD);
 	const std::string &getRDKey(const RecordDecl *RD);
@@ -337,6 +338,9 @@ void StructVisitor::writeUse(const Use &use)
 {
 	const auto &[FD, SR, access, implicit] = use;
 	auto RD = FD->getParent()->getDefinition();
+	if (isSkipped(RD))
+		return;
+
 	const auto &useSrc = getSrc(SR.getBegin());
 	Msg msg;
 
@@ -510,6 +514,30 @@ const DeclaratorDecl *StructVisitor::getDeclaratorOf(const RecordDecl *RD)
 	return nullptr;
 }
 
+/*
+ * Records not worth storing, and everything nested in them:
+ * - sizeof(struct { _Static_assert(...); }) as in BUILD_BUG_ON_ZERO(),
+ *   tens of thousands in the kernel.
+ * - Unnamed records without a declarator (nor typedef) not being anonymous
+ *   members either, as __alignof__(struct { type b; }) in tracepoints'
+ *   ALIGN_STRUCTFIELD(). ~14k in v7.3, none of their members used.
+ */
+bool StructVisitor::isSkipped(const RecordDecl *RD)
+{
+	if (!RD->getIdentifier()) {
+		if (RD->field_empty())
+			return true;
+		if (!RD->isAnonymousStructOrUnion() &&
+		    std::string_view(getRDName(RD).kind) == "none")
+			return true;
+	}
+
+	if (auto PRD = llvm::dyn_cast<RecordDecl>(RD->getLexicalParent()))
+		return isSkipped(PRD);
+
+	return false;
+}
+
 const char *StructVisitor::getRDType(const RecordDecl *RD)
 {
 	if (RD->isStruct())
@@ -654,11 +682,7 @@ bool StructVisitor::VisitRecordDecl(RecordDecl *RD)
 	if (!RD->isThisDeclarationADefinition())
 		return true;
 
-	/*
-	 * sizeof(struct { _Static_assert(...); }) as in BUILD_BUG_ON_ZERO():
-	 * nothing to record and the kernel has tens of thousands of these.
-	 */
-	if (!RD->getIdentifier() && RD->field_empty())
+	if (isSkipped(RD))
 		return true;
 
 	handleRD(RD);

@@ -1,7 +1,7 @@
 // SQL: SELECT group_concat(key, ' ') FROM (SELECT * FROM struct ORDER BY id);
-// EXPECT: ^[^ ]*/key.c:6:1:s:A [^ ]*/key.c:6:1:s:A/0 [^ ]*/key.c:6:1:s:A/1 [^ ]*/key.c:11:1:s:<unnamed> [^ ]*/key.c:11:1:s:<unnamed>#1$
+// EXPECT: ^[^ ]*/key.c:6:1:s:A [^ ]*/key.c:6:1:s:A/0 [^ ]*/key.c:6:1:s:A/1 [^ ]*/key.c:11:1:s:x [^ ]*/key.c:11:1:s:x#1$
 
-#define TWO int two = sizeof(struct { int x; }) + sizeof(struct { int y; });
+#define TWO void f(void) { struct { int a; } x; } void g(void) { struct { int b; } x; }
 
 struct A {
 	union { int a; };
