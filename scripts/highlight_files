@@ -1,0 +1,117 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+
+"""Print source files with member uses from structs.db highlighted: green for
+loads, red for stores, yellow when unknown."""
+
+import argparse
+import os
+import sqlite3
+import sys
+from collections import defaultdict
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+
+DB_FILE = Path('structs.db')
+
+RESET = b'\x1b[0m'
+GREEN = b'\x1b[32m'
+RED = b'\x1b[31m'
+YELLOW = b'\x1b[33m'
+
+
+@dataclass(frozen=True)
+class Options:
+    basepath: Path
+    silent: bool
+
+
+@dataclass(frozen=True)
+class Use:
+    beg: int
+    end: int
+    load: int | None
+
+
+# file -> line -> uses sorted by column
+Uses = dict[str, dict[int, list[Use]]]
+
+
+def parse_args() -> Options:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('-b', '--basepath', type=Path, default=Path('.'),
+                        help='path the sources are relative to '
+                        '(default: %(default)s)')
+    parser.add_argument('-s', '--silent', action='store_true',
+                        help='print only lines containing a use')
+    args = parser.parse_args()
+
+    return Options(basepath=args.basepath, silent=args.silent)
+
+
+def load_uses() -> Uses:
+    if not DB_FILE.is_file():
+        sys.exit(f'{DB_FILE} not found')
+
+    uses: Uses = defaultdict(lambda: defaultdict(list))
+    with closing(sqlite3.connect(f'file:{DB_FILE}?mode=ro', uri=True)) as conn:
+        rows = conn.execute('SELECT source.src, begLine, begCol, endCol, load '
+                            'FROM use LEFT JOIN source ON use.src = source.id '
+                            'ORDER BY source.src, begLine, begCol;')
+        for src, line, beg, end, load in rows:
+            uses[src][line].append(Use(beg - 1, end - 1, load))
+
+    return uses
+
+
+def color(load: int | None) -> bytes:
+    if load == 1:
+        return GREEN
+    if load == 0:
+        return RED
+    return YELLOW
+
+
+def highlight_line(line: bytes, uses: list[Use]) -> bytes:
+    # columns are 1-based byte offsets, hence work on bytes
+    res = b''
+    last_end = 0
+    for use in uses:
+        if use.beg < last_end:
+            continue
+        if use.beg >= len(line):
+            break
+        res += line[last_end:use.beg]
+        res += color(use.load) + line[use.beg:use.end] + RESET
+        last_end = use.end
+
+    return res + line[last_end:]
+
+
+def highlight_file(opts: Options, file: str, lines: dict[int, list[Use]]) -> None:
+    out = sys.stdout.buffer
+    with open(opts.basepath / file, 'rb') as f:
+        for line_no, line in enumerate(f, start=1):
+            uses = lines.get(line_no)
+            if uses is not None:
+                out.write(highlight_line(line, uses))
+            elif not opts.silent:
+                out.write(line)
+
+
+def main() -> None:
+    opts = parse_args()
+    uses = load_uses()
+
+    try:
+        for file in sorted(uses):
+            highlight_file(opts, file, uses[file])
+    except BrokenPipeError:
+        # e.g. piped to less which quit; avoid another error on exit flush
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()
