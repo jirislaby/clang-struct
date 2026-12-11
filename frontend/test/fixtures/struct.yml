@@ -1,0 +1,67 @@
+# struct X {
+#	int a;
+#	union {
+#		int u1;
+#	};
+#	...
+#	int b;
+#	union {
+#		int n1;
+#	} named;
+#	int __pad;
+# };
+x:
+  id: 1
+  type: s
+  name: X
+  packed: 0
+  inMacro: 0
+  src: 1
+  begLine: 1
+  begCol: 1
+  endLine: 15
+  endCol: 1
+
+anon_union:
+  id: 2
+  parent: 1
+  type: u
+  name: <anonymous>
+  packed: 0
+  inMacro: 0
+  src: 1
+  begLine: 3
+  begCol: 2
+  endLine: 5
+  endCol: 2
+
+named_union:
+  id: 3
+  parent: 1
+  type: u
+  name: <unnamed>
+  packed: 0
+  inMacro: 0
+  src: 1
+  begLine: 11
+  begCol: 2
+  endLine: 13
+  endCol: 2
+
+# struct M { expand(int a;); }; with all the records coming from the macro
+# expansion at 8:2, see test/macro-expand.c
+<% { 4 => [nil, 's', 'M', 7, 1, 0], 5 => [4, 'u', '<anonymous>', 8, 2, 1],
+     6 => [5, 's', '<unnamed>', 8, 2, 1] }.each do |id, (parent, type, name, line, col, macro)| %>
+macro_<%= id %>:
+  id: <%= id %>
+  parent: <%= parent.to_json %>
+  type: <%= type %>
+  name: "<%= name %>"
+  packed: 0
+  inMacro: <%= macro %>
+  src: 1
+  begLine: <%= line %>
+  begCol: <%= col %>
+  endLine: 10
+  endCol: 1
+<% end %>

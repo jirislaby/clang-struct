@@ -9,6 +9,8 @@ module ActiveSupport
 
     # Setup all fixtures in test/fixtures/*.yml for all tests in alphabetical order.
     fixtures :all
+    # 'struct' would map to Ruby's Struct
+    set_fixture_class struct: MyStruct
 
     # Add more helper methods to be used by all tests here...
   end

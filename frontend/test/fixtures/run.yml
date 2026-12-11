@@ -1,0 +1,5 @@
+# HEAD not tagged: no version, only sha
+untagged:
+  id: 1
+  sha: 0123456789ab
+  skip: 0

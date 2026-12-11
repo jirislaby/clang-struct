@@ -1,0 +1,19 @@
+b_load:
+  member: 4
+  src: 1
+  begLine: 20
+  begCol: 7
+  endLine: 20
+  endCol: 10
+  load: 1
+  implicit: 0
+
+b_store:
+  member: 4
+  src: 1
+  begLine: 21
+  begCol: 2
+  endLine: 21
+  endCol: 5
+  load: 0
+  implicit: 0
