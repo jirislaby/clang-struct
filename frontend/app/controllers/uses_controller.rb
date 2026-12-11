@@ -27,16 +27,12 @@ class UsesController < ApplicationController
 
     listing_limit_cropped = listing_limit * 3 + 1
 
-    @page = @offset = 0
-    if current_page > 0
-      @page = current_page
-      @offset = @page * listing_limit
-      @uses = @uses.offset(@offset)
-    end
-    @uses = @uses.limit(listing_limit_cropped)
-    @uses_all_count = @uses.count # ALL COUNT
+    @page = current_page
+    @offset = @page * listing_limit
+    @uses = @uses.offset(@offset)
+    @uses_all_count = @uses.limit(listing_limit_cropped).count
     @uses = @uses.limit(listing_limit)
-    @uses_count = @uses.count # COUNT
+    @uses_count = [@uses_all_count, listing_limit].min
 
     @uses_all_count += @offset
     if @uses_all_count > @offset + listing_limit

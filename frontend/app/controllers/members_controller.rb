@@ -16,6 +16,8 @@ class MembersController < ApplicationController
     else
       order = 'struct.name ' + order_dir + ', member.begLine ' + order_dir
     end
+    # make the order total, so that the pages neither overlap nor skip rows
+    order += ', member.id ' + order_dir
 
     @members = Member
     if params[:unused] == '1'
@@ -46,7 +48,6 @@ class MembersController < ApplicationController
     unless params[:filter_file].blank?
       @members = @members.where("source.src LIKE ? ESCAPE '\\'", params[:filter_file])
     end
-    @members = @members.left_joins({:struct => :source})
     if params[:nomacro] == '1'
       @members = @members.merge(MyStruct.nomacro)
     end
@@ -56,17 +57,22 @@ class MembersController < ApplicationController
 
     listing_limit_cropped = listing_limit * 3 + 1
 
-    @page = @offset = 0
-    if current_page > 0
-      @page = current_page
-      @offset = @page * listing_limit
-      @members = @members.offset(@offset)
-    end
-    @members = @members.limit(listing_limit_cropped)
-    @members_all_count = @members.count # ALL COUNT
+    @page = current_page
+    @offset = @page * listing_limit
 
-    @members = @members.limit(listing_limit)
-    @members_count = @members.count # COUNT
+    # Count with left joins: SQLite drops those not needed by the filters.
+    @members_all_count = @members.left_joins({:struct => :source}).
+      offset(@offset).limit(listing_limit_cropped).count
+    @members_count = [@members_all_count, listing_limit].min
+
+    # Inner joins (the columns are NOT NULL) let SQLite walk the struct.name
+    # index for the default order instead of sorting all the members. For
+    # the other orders, scanning member and sorting is faster, so force that
+    # (CROSS JOIN keeps the order of tables in SQLite).
+    struct_join = order.start_with?('struct.name') ? 'INNER JOIN' : 'CROSS JOIN'
+    @members = @members.joins("#{struct_join} struct ON struct.id = member.struct " +
+                              'INNER JOIN source ON source.id = struct.src').
+      offset(@offset).limit(listing_limit)
 
     @members_all_count += @offset
     if @members_all_count > @offset + listing_limit

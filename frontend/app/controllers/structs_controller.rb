@@ -12,6 +12,8 @@ class StructsController < ApplicationController
     else
       order = 'src_file ' + order_dir + ', struct.begLine ' + order_dir
     end
+    # make the order total, so that the pages neither overlap nor skip rows
+    order += ', struct.id ' + order_dir
 
     @structs = MyStruct
     if params[:nomacro] == '1'
@@ -26,25 +28,20 @@ class StructsController < ApplicationController
     unless params[:filter_file].blank?
       @structs = @structs.where("source.src LIKE ? ESCAPE '\\'", params[:filter_file])
     end
-    @structs = @structs.left_joins(:source)
+    @structs = @structs.joins(:source)
     @structs_all_count = @structs.count # ALL COUNT
 
-    @page = @offset = 0
-    if current_page > 0
-      @page = current_page
-      @offset = @page * listing_limit
-      @structs = @structs.offset(@offset)
-    end
-    @structs = @structs.limit(listing_limit)
-    @structs_count = @structs.count # COUNT
+    @page = current_page
+    @offset = @page * listing_limit
+    @structs = @structs.offset(@offset).limit(listing_limit)
+    @structs_count = (@structs_all_count - @offset).clamp(0, listing_limit)
 
     if @structs_all_count > @offset + listing_limit
       @next_page = @page + 1
     else
       @next_page = 0
     end
-    @structs = @structs.select('struct.*', 'source.src AS src_file').
-      order(order).limit(listing_limit)
+    @structs = @structs.select('struct.*', 'source.src AS src_file').order(order)
 
     respond_to do |format|
       format.html
