@@ -6,6 +6,8 @@ project(clang-struct VERSION 1.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 add_compile_options(-Wall)
 
+option(INSTALL_STANDALONE "Install the standalone plugin (clang-struct-sa)" ON)
+
 if (USE_WEXTRA)
 	add_compile_options(-Wextra -pedantic -Wno-unused-parameter)
 endif()
