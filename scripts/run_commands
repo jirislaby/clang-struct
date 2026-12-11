@@ -261,7 +261,7 @@ class Runner:
         remaining = self.total - self.started
         if self.opts.silent == 0:
             print(f'{self.started}|{remaining} {file}', flush=True)
-        elif self.opts.silent == 1 and time.monotonic() - self.period > 60:
+        elif self.opts.silent == 1 and time.monotonic() - self.period > 30:
             self.period = time.monotonic()
             elapsed = self.period - self.start_time
             projected = elapsed * self.total / self.started
