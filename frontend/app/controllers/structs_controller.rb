@@ -69,6 +69,8 @@ class StructsController < ApplicationController
     # the member at the record's location (sort_key is a path of positions).
     # The id keeps together the records starting at the same location (as
     # in struct_group()).
+    # members at the same location (int a, b;) in the field order, if known
+    member_order = Member.column_names.include?('idx') ? 'member.idx' : 'member.id'
     @members = Member.find_by_sql([<<~SQL, @struct.id])
       WITH RECURSIVE tree(id, level, path) AS (
         SELECT id, 0, '' FROM struct WHERE id = ?
@@ -80,7 +82,7 @@ class StructsController < ApplicationController
       SELECT member.*, member.struct AS struct_id, tree.level,
         tree.path || printf('%08d%05d', member.begLine, member.begCol) AS sort_key
       FROM tree JOIN member ON member.struct = tree.id
-      ORDER BY sort_key, tree.level, member.id;
+      ORDER BY sort_key, tree.level, #{member_order};
     SQL
 
     respond_to do |format|
