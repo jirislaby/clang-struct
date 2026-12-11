@@ -6,7 +6,7 @@
   <div class="search_line">
     <%= form_with method: :get do |form| %>
       <%= form.label :access, "<b>Access</b>:".html_safe %>
-      <%= form.radio_button :access, "any", :checked => true %>
+      <%= form.radio_button :access, "any", :checked => params[:access].blank? || params[:access] == "any" %>
       <%= form.label :access_any, "Any" %>
       <%= form.radio_button :access, "load", :checked => params[:access] == "load" %>
       <%= form.label :access_load, "Load" %>
