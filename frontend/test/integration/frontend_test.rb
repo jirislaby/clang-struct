@@ -32,6 +32,16 @@ class FrontendTest < ActionDispatch::IntegrationTest
     assert_equal %w[n1], member_rows
   end
 
+  test "nested record links to its ancestors" do
+    get struct_path(6)
+    assert_select "h1 .backlink a", 2
+    assert_select "h1 .backlink a[href=?]", struct_path(4), text: "struct M"
+    assert_select "h1 .backlink a[href=?]", struct_path(5), text: "union <anonymous>"
+
+    get struct_path(1)
+    assert_select "h1 .backlink", 0
+  end
+
   test "title is escaped" do
     get struct_path(2)
     assert_select "title", "<anonymous> (union) – clang-struct"

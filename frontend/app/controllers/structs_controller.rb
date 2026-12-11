@@ -54,6 +54,16 @@ class StructsController < ApplicationController
   def show
     @struct = MyStruct.left_joins(:source).select('struct.*', 'source.src AS src_file').find(params[:id])
     @title = @struct.name + (@struct.type == 's' ? ' (struct)' : ' (union)')
+
+    # the records this one is nested in, outermost first
+    @ancestors = []
+    parent = @struct.parent
+    while parent && @ancestors.length < 32
+      ancestor = MyStruct.select(:id, :parent, :type, :name).find_by(id: parent)
+      break unless ancestor
+      @ancestors.unshift(ancestor)
+      parent = ancestor.parent
+    end
     # Members of the struct and of all records nested in it (via parent),
     # ordered as in the source: a nested record's members go right after
     # the member at the record's location (sort_key is a path of positions).

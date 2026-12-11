@@ -1,4 +1,9 @@
-<h1>Listing <%= @struct.type == 's' ? 'structure' : 'union' %> <%= @struct.name %></h1>
+<h1>Listing <%= @struct.type == 's' ? 'structure' : 'union' %>
+  <% @ancestors.each do |ancestor| %>
+    <span class="backlink"><%= link_to("#{ancestor.type == 's' ? 'struct' : 'union'} #{ancestor.name}",
+                                       struct_path(ancestor)) %></span> &rsaquo;
+  <% end %>
+  <%= @struct.name %></h1>
 <div>
   Defined in <%= @struct.src_file %> at line <%= @struct.begLine %>
   column <%= @struct.begCol %>.
