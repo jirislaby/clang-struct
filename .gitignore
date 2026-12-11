@@ -1,5 +1,7 @@
 CMakeLists.txt.user
 build-*/
+__pycache__/
+Testing/
 
 # Prerequisites
 *.d
