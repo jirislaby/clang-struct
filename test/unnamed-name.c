@@ -1,5 +1,5 @@
-// SQL: SELECT group_concat(type || ':' || name, ' ') FROM (SELECT * FROM struct ORDER BY id);
-// EXPECT: ^s:foo_t u:var s:S s:ctrl s:ptr s:arr s:first s:<unnamed>$
+// SQL: SELECT group_concat(type || ':' || name || ':' || nameKind, ' ') FROM (SELECT * FROM struct ORDER BY id);
+// EXPECT: ^s:foo_t:typedef u:var:decl s:S:tag s:ctrl:decl s:ptr:decl s:arr:decl s:first:decl s:<anonymous>:none s:<unnamed>:none$
 
 typedef struct {
 	int a;
@@ -22,6 +22,9 @@ struct S {
 	struct {
 		int f;
 	} first, second;
+	struct {
+		int g;
+	};
 };
 
-int x = sizeof(struct { int g; });
+int x = sizeof(struct { int h; });

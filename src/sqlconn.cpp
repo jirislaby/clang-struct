@@ -21,6 +21,7 @@ bool SQLConn::createDB()
 			"parent INTEGER REFERENCES struct(id) ON DELETE CASCADE",
 			"type TEXT NOT NULL CHECK(type IN ('s', 'u'))",
 			"name TEXT NOT NULL",
+			"nameKind TEXT NOT NULL CHECK(nameKind IN ('tag', 'typedef', 'decl', 'none'))",
 			"attrs TEXT",
 			"packed INTEGER NOT NULL CHECK(packed IN (0, 1))",
 			"inMacro INTEGER NOT NULL CHECK(inMacro IN (0, 1))",
@@ -67,7 +68,7 @@ bool SQLConn::createDB()
 
 	static const Views views {
 		{ "struct_view",
-			"SELECT struct.id, type, struct.name AS struct, attrs, packed, inMacro, "
+			"SELECT struct.id, type, struct.name AS struct, nameKind, attrs, packed, inMacro, "
 				"source.src, "
 				"struct.begLine || ':' || struct.begCol || '-' || "
 				"struct.endLine || ':' || struct.endCol AS location "
@@ -115,11 +116,11 @@ bool SQLConn::prepDB()
 	const Statements stmts {
 		{ insSrc, "INSERT INTO source(src) VALUES (:src);" },
 		{ insStr, "INSERT INTO "
-				"struct(key, parent, type, name, attrs, packed, inMacro, src, "
+				"struct(key, parent, type, name, nameKind, attrs, packed, inMacro, src, "
 				  "begLine, begCol, endLine, endCol) "
 				"VALUES (:key, "
 				"(SELECT id FROM struct WHERE key = :parKey), "
-				":type, :name, :attrs, :packed, :inMacro, "
+				":type, :name, :nameKind, :attrs, :packed, :inMacro, "
 				"(SELECT id FROM source WHERE src=:src), "
 				":begLine, :begCol, :endLine, :endCol);" },
 		{ insMem, "INSERT INTO "

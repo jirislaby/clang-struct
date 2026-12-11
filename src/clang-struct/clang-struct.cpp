@@ -123,6 +123,7 @@ private:
 
 	static std::string getNDName(const NamedDecl *ND);
 	static std::string getRDName(const RecordDecl *RD);
+	static const char *getRDNameKind(const RecordDecl *RD);
 	static const DeclaratorDecl *getDeclaratorOf(const RecordDecl *RD);
 	static const char *getRDType(const RecordDecl *RD);
 	static unsigned getRDOrdinal(const RecordDecl *RD);
@@ -497,6 +498,23 @@ const DeclaratorDecl *StructVisitor::getDeclaratorOf(const RecordDecl *RD)
 	return nullptr;
 }
 
+/*
+ * Where getRDName() takes the name from: the tag, a typedef, a declarator,
+ * or nowhere (<anonymous>, <unnamed>).
+ */
+const char *StructVisitor::getRDNameKind(const RecordDecl *RD)
+{
+	if (RD->isAnonymousStructOrUnion())
+		return "none";
+	if (RD->getIdentifier())
+		return "tag";
+	if (RD->getTypedefNameForAnonDecl())
+		return "typedef";
+	if (getDeclaratorOf(RD))
+		return "decl";
+	return "none";
+}
+
 const char *StructVisitor::getRDType(const RecordDecl *RD)
 {
 	if (RD->isStruct())
@@ -606,6 +624,7 @@ void StructVisitor::handleRD(const RecordDecl *RD)
 	const auto &key = getRDKey(RD);
 	msg.add("key", key);
 	msg.add("type", std::string(type));
+	msg.add("nameKind", std::string(getRDNameKind(RD)));
 	msg.add("attrs", ss.str());
 	msg.add("packed", packed);
 	msg.add("inMacro", RDSR.getBegin().isMacroID());
