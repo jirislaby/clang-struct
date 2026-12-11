@@ -1,7 +1,5 @@
 class StructsController < ApplicationController
   def index
-    @run_version = Run.last.version
-
     @title = 'Structures'
     order_dir = ''
     if params[:order_dir] == 'desc'
@@ -54,8 +52,6 @@ class StructsController < ApplicationController
   end
 
   def show
-    @run_version = Run.last.version
-
     @struct = MyStruct.left_joins(:source).select('struct.*', 'source.src AS src_file').find(params[:id])
     @title = @struct.name + (@struct.type == 's' ? ' (struct)' : ' (union)')
     base = Member.left_joins(:struct).select('member.id', 'member.struct', 'struct.src', 'member.begLine', 'member.begCol', '0').where(:struct => params[:id])

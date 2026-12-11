@@ -8,8 +8,6 @@ class UsesController < ApplicationController
 #  end
 
   def show
-    @run_version = Run.last.version
-
     @member = Member.joins(:struct).find(params[:id])
     @uses = Use.where(member: @member)
     @title = @member.struct.name + '.' + @member.name + ' uses'

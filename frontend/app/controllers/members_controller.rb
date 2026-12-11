@@ -1,7 +1,5 @@
 class MembersController < ApplicationController
   def index
-    @run_version = Run.last.version
-
     @title = 'Members'
     order_dir = ''
     if params[:order_dir] == 'desc'

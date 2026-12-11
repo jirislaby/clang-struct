@@ -1,10 +1,9 @@
 module ApplicationHelper
   def src_link_to(text, ver, file, line = 0)
-    @link = "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/#{file}?id=#{ver}"
-    if line > 0
-      @link << "#n#{line}"
-    end
-    link_to(text, @link)
+    link = "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/#{file}"
+    link << "?id=#{ver}" if ver
+    link << "#n#{line}" if line && line > 0
+    link_to(text, link)
   end
 
   def generate_order_button(symbol, name, order_dir)
