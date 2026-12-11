@@ -30,8 +30,8 @@ class StructsController < ApplicationController
     @structs_all_count = @structs.count # ALL COUNT
 
     @page = @offset = 0
-    unless params[:page].blank?
-      @page = params[:page].to_i
+    if current_page > 0
+      @page = current_page
       @offset = @page * listing_limit
       @structs = @structs.offset(@offset)
     end

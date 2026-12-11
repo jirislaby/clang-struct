@@ -28,8 +28,8 @@ class UsesController < ApplicationController
     listing_limit_cropped = listing_limit * 3 + 1
 
     @page = @offset = 0
-    unless params[:page].blank?
-      @page = params[:page].to_i
+    if current_page > 0
+      @page = current_page
       @offset = @page * listing_limit
       @uses = @uses.offset(@offset)
     end

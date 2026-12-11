@@ -18,4 +18,8 @@ class ApplicationController < ActionController::Base
   rescue ActiveRecord::StatementInvalid
     @run = @run_version = nil
   end
+
+  def current_page
+    [params[:page].to_i, 0].max
+  end
 end
