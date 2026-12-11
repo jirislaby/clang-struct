@@ -4,15 +4,12 @@ set -e
 
 FILE="$1"
 DB=`mktemp structs-XXXXXXXXXX.db`
+trap "rm -f '$DB'" EXIT
 CLANG='clang'
 
 "$CLANG" -fsyntax-only -fplugin=../src/clang-struct/clang-struct-sa.so \
 	-fplugin-arg-clang_struct-dbFile="$DB" \
 	"$FILE"
-
-test -f "$DB"
-
-trap "rm -f '$DB'" EXIT
 
 SQL=`sed -n 's@.*SQL: @@ p' "$FILE"`
 SQLITE=(sqlite3 -batch -noheader -list "$DB")
