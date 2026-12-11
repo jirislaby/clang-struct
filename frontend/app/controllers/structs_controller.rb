@@ -57,12 +57,14 @@ class StructsController < ApplicationController
     # Members of the struct and of all records nested in it (via parent),
     # ordered as in the source: a nested record's members go right after
     # the member at the record's location (sort_key is a path of positions).
+    # The id keeps together the records starting at the same location (as
+    # in struct_group()).
     @members = Member.find_by_sql([<<~SQL, @struct.id])
       WITH RECURSIVE tree(id, level, path) AS (
         SELECT id, 0, '' FROM struct WHERE id = ?
         UNION ALL
         SELECT struct.id, tree.level + 1,
-          tree.path || printf('%08d%05d/', struct.begLine, struct.begCol)
+          tree.path || printf('%08d%05d.%010d/', struct.begLine, struct.begCol, struct.id)
         FROM tree JOIN struct ON struct.parent = tree.id
       )
       SELECT member.*, member.struct AS struct_id, tree.level,
